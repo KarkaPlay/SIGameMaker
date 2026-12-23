@@ -731,8 +731,21 @@ dialog.library-usage-dialog::backdrop{background:transparent;backdrop-filter:non
 /* Answer format stays in place while the blue card changes height. */
 .studio-format{margin-top:26px;scroll-margin-top:16px}
 .studio-format .studio-type-label{margin:0}
+.studio-format-switch{width:530px;height:44px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.studio-format-switch>.studio-binary-thumb{width:calc((100% - 8px)/3)}
+.studio-format-switch[data-mode=select]>.studio-binary-thumb{transform:translateX(100%)}
+.studio-format-switch[data-mode=number]>.studio-binary-thumb{transform:translateX(200%)}
+.studio-format-switch>.studio-binary-option{white-space:normal;line-height:1.2;padding:0 6px}
 .studio-answer-panel{position:relative;min-width:0;margin-top:4px}
 .studio-answer-panel>.studio-answer{margin-top:0}
+.studio-answer>.studio-numeric-fields{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:12px;align-items:start;margin-top:14px}
+.studio-numeric-fields>label{display:grid;gap:6px;min-width:0;color:#e5efff;font-size:14px;font-weight:500}
+.studio-numeric-fields input{width:100%;min-width:0;height:48px;border:1px solid transparent;border-radius:7px;padding:9px 13px;background:#fff;color:#294c83;font-size:17px;font-variant-numeric:tabular-nums;box-shadow:0 2px 8px #0a245f20}
+.studio-numeric-fields input:focus{outline:2px solid #a9c9ff;outline-offset:1px}
+.studio-numeric-fields input::placeholder{color:#7183a0}
+.studio-numeric-fields input[aria-invalid=true]{border-color:#f191a0;background:#fff4f6}
+.studio-numeric-hint{margin:10px 0 0;font-size:14px;line-height:1.5;color:#d6e4ff;overflow-wrap:anywhere}
+.studio-numeric-hint[data-invalid=true]{color:#ffe2ac}
 .studio-answer>.studio-option-settings{justify-content:flex-start;margin-top:14px;color:#e5efff;font-size:14px;font-weight:500}
 .studio-key-switch{width:288px;grid-template-columns:repeat(3,1fr)}
 .studio-key-switch>.studio-binary-thumb{width:calc((100% - 8px)/3)}

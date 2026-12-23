@@ -9,7 +9,7 @@ import {createAnswerListMotion} from './answer-list-motion.js';
 import {createPanelMotion} from './panel-motion.js';
 import {roundMultiplier,newRoundTheme,newQuestionPrice,newRound,validMultiplier,interludePrice,roundSettingsError,applyRoundSettings,resizedThemeQuestions} from './pricing.js';
 import {scenarioParts,insertScenarioStep,ensureAnswerStep,removeScenarioStep,revealMode,setRevealMode,canReorderScenario} from './scenario.js';
-import {renameOption,optionMode,selectedOptionIndex,selectOption,setOptionMode,invalidOptionLabels,duplicateOptionIndices,orderOptionLabels,optionError,setChoiceMode,uid,kinds,stepKind,step,stepSummary,question,initial,questions,issues,answerEntries,updateAnswerEntries,questionChecklist,questionTypes,questionType,isAuction,auctionLabel,answerLabel,canAddQuestion,catSettings,catSettingsError} from './model.js';
+import {answerFormat,setAnswerFormat,numericAnswerError,numericAnswerRange,isAnswerInteger,renameOption,optionMode,selectedOptionIndex,selectOption,setOptionMode,invalidOptionLabels,duplicateOptionIndices,orderOptionLabels,optionError,uid,kinds,stepKind,step,stepSummary,question,initial,questions,issues,answerEntries,updateAnswerEntries,questionChecklist,questionTypes,questionType,isAuction,auctionLabel,answerLabel,canAddQuestion,catSettings,catSettingsError} from './model.js';
 import {exportSIQ,siqFilename} from './siq.js';
 import {importReportHTML,importReadyHTML} from './import-report.js';
 import {createImportReview} from './import-review.js';
@@ -76,10 +76,34 @@ function answerPrompt(q){
  return q.options?'Укажите правильный вариант ниже':'Заполните поле «Правильный ответ» ниже';
 }
 function formatHTML(q){
- return `<section class="studio-format"><h2 class="studio-type-label">Формат ответа</h2><div class="studio-binary-switch studio-format-switch studio-reveal-mode" data-second="${!!q.options}" role="group" aria-label="Формат ответа"><span class="studio-binary-thumb" aria-hidden="true"></span>${[['text','Свой ответ'],['select','Выбор из вариантов']].map(([mode,label])=>btn('answer-format',label,'studio-binary-option',`data-type="${mode}" aria-pressed="${!!q.options===(mode==='select')}"`)).join('')}</div></section>`;
+ const format=answerFormat(q);
+ return `<section class="studio-format"><h2 class="studio-type-label">Формат ответа</h2><div class="studio-binary-switch studio-format-switch studio-reveal-mode" data-mode="${format}" role="group" aria-label="Формат ответа"><span class="studio-binary-thumb" aria-hidden="true"></span>${[['text','Свой ответ'],['select','Выбор из вариантов'],['number','Числовой ответ']].map(([mode,label])=>btn('answer-format',label,'studio-binary-option',`data-type="${mode}" aria-pressed="${format===mode}"`)).join('')}</div></section>`;
+}
+function numericAnswerHint(q){
+ const range=numericAnswerRange(q);
+ if(!range)return numericAnswerError(q);
+ const [min,max]=range;
+ return min===max?`Принимается только число ${min}`:`Принимаются ответы от ${min} до ${max} включительно`;
+}
+function numericAnswerHTML(q){
+ const invalid=Boolean(numericAnswerError(q));
+ return `<div class="studio-answer-heading"><div class="studio-answer-copy"><h2 id="correct-answer-title">Правильный ответ</h2><p>Игроки вводят целое число.</p></div></div>
+ <div class="studio-numeric-fields">
+  <label for="numeric-answer">Число<input id="numeric-answer" type="text" inputmode="numeric" data-field="answer" value="${e(q.answer)}" placeholder="0" aria-invalid="${!isAnswerInteger(q.answer)}" aria-describedby="numeric-answer-hint"></label>
+  <label for="answer-deviation">Погрешность (±)<input id="answer-deviation" type="text" inputmode="numeric" data-field="answerDeviation" value="${e(q.answerDeviation??'')}" placeholder="0" aria-invalid="${!isAnswerInteger(q.answerDeviation,0)}" aria-describedby="numeric-answer-hint"></label>
+ </div>
+ <p id="numeric-answer-hint" class="studio-numeric-hint" data-invalid="${invalid}" aria-live="polite">${e(numericAnswerHint(q))}</p>`;
+}
+function syncNumericAnswer(q){
+ const hint=$('#numeric-answer-hint');
+ if(!hint)return;
+ hint.textContent=numericAnswerHint(q);
+ hint.dataset.invalid=String(Boolean(numericAnswerError(q)));
+ $('#numeric-answer').setAttribute('aria-invalid',String(!isAnswerInteger(q.answer)));
+ $('#answer-deviation').setAttribute('aria-invalid',String(!isAnswerInteger(q.answerDeviation,0)));
 }
 function answerCardHTML(q){
- return `<section data-reveal-body class="studio-answer" aria-labelledby="correct-answer-title">${q.options?optionsHTML(q):`<div class="studio-answer-heading"><div class="studio-answer-copy"><h2 id="correct-answer-title"><label for="correct-answer">Правильный ответ</label></h2><p id="correct-answer-hint">До ответа видит только ведущий</p></div></div><textarea rows="1" id="correct-answer" class="studio-free-answer" aria-describedby="correct-answer-hint" data-field="answer" placeholder="Что должны назвать игроки?">${e(q.answer)}</textarea>`}${answerExtraHTML(q)}</section>`;
+ return `<section data-reveal-body class="studio-answer" aria-labelledby="correct-answer-title">${q.options?optionsHTML(q):answerFormat(q)==='number'?numericAnswerHTML(q):`<div class="studio-answer-heading"><div class="studio-answer-copy"><h2 id="correct-answer-title"><label for="correct-answer">Правильный ответ</label></h2><p id="correct-answer-hint">До ответа видит только ведущий</p></div></div><textarea rows="1" id="correct-answer" class="studio-free-answer" aria-describedby="correct-answer-hint" data-field="answer" placeholder="Что должны назвать игроки?">${e(q.answer)}</textarea>`}${answerExtraHTML(q)}</section>`;
 }
 function syncOptionDuplicates(options,rows){
  const duplicates=duplicateOptionIndices(options);
@@ -119,14 +143,14 @@ function optionsHTML(q){
  <p data-option-error aria-live="polite">${e(optionError(q))}</p></div>
  ${q.alternatives||q.wrong?'<p class="studio-option-note">Другие формулировки останутся в черновике. В пак войдут только эти варианты.</p>':''}`;
 }
-function changeFormat(enabled){
+function changeFormat(format){
  const q=activeQuestion(),panel=$('[data-answer-panel]'),control=$('.studio-format-switch');
  if(!q||!panel||!control)return;
- if(!!q.options!==enabled){
-  snapshot();setChoiceMode(q,enabled);focused=false;
-  control.dataset.second=String(enabled);
+ if(answerFormat(q)!==format){
+  snapshot();setAnswerFormat(q,format);focused=false;
+  control.dataset.mode=format;
   for(const button of control.querySelectorAll('[data-type]')){
-   button.setAttribute('aria-pressed',String((button.dataset.type==='select')===enabled));
+   button.setAttribute('aria-pressed',String(button.dataset.type===format));
   }
   revealMotion.run(panel,()=>{
    panel.innerHTML=answerCardHTML(q);
@@ -204,7 +228,7 @@ function updateAnswerList(q,field,{index,after,remove}){
 }
 
 function answerExtraHTML(q){const open=answerExtraOwner===q.id&&answerExtraOpen;
- return `<div class="studio-extra ${open?'is-open':''}">${btn('toggle-answer-extra',`<span>${q.options?'Заметки':'Варианты ответа и заметки'}</span><span class="studio-extra-chevron" aria-hidden="true">⌄</span>`,'studio-extra-toggle',`aria-expanded="${open}" aria-controls="answer-extra-content"`)}<div class="studio-extra-reveal" id="answer-extra-content" aria-hidden="${!open}" ${open?'':'inert'}><div class="studio-extra-clip"><div class="studio-extra-fields">${q.options?'':answerListHTML(q,'alternatives')+answerListHTML(q,'wrong')}<label>Комментарий ведущему<textarea data-field="comment" placeholder="Уточнения и пояснения">${e(q.comment)}</textarea></label><label>Источник<input data-field="source" value="${e(q.source)}" placeholder="Ссылка или название источника"></label></div></div></div></div>`;
+ return `<div class="studio-extra ${open?'is-open':''}">${btn('toggle-answer-extra',`<span>${answerFormat(q)!=='text'?'Заметки':'Варианты ответа и заметки'}</span><span class="studio-extra-chevron" aria-hidden="true">⌄</span>`,'studio-extra-toggle',`aria-expanded="${open}" aria-controls="answer-extra-content"`)}<div class="studio-extra-reveal" id="answer-extra-content" aria-hidden="${!open}" ${open?'':'inert'}><div class="studio-extra-clip"><div class="studio-extra-fields">${answerFormat(q)!=='text'?'':answerListHTML(q,'alternatives')+answerListHTML(q,'wrong')}<label>Комментарий ведущему<textarea data-field="comment" placeholder="Уточнения и пояснения">${e(q.comment)}</textarea></label><label>Источник<input data-field="source" value="${e(q.source)}" placeholder="Ссылка или название источника"></label></div></div></div></div>`;
 }
 function toggleAnswerExtra(button){
  const block=button.closest('.studio-extra'),open=!block.classList.contains('is-open');answerExtraOwner=activeQuestion().id;answerExtraOpen=open;
@@ -245,7 +269,7 @@ async function fixReadiness(button){
  await closeDialog();if(activeQuestion()?.id!==owner||screen!=='editor')return;
  if(target==='type'){if(questionType(q)==='bagcat')catSettingsDialog();else questionTypePicker($('#question-type'));return;}
  if(target==='reveal'){const control=$('[data-action="reveal-mode"][data-mode="standard"]');control?.scrollIntoView({block:'nearest'});control?.focus({preventScroll:true});return;}
- if(target==='answer'){const input=$('.studio-option textarea, #correct-answer');input?.scrollIntoView({block:'nearest'});input?.focus({preventScroll:true});return;}
+ if(target==='answer'){const input=$('.studio-numeric-fields [aria-invalid=true]')||$('.studio-option textarea, #correct-answer, #numeric-answer');input?.scrollIntoView({block:'nearest'});input?.focus({preventScroll:true});return;}
  let st=q.steps.find(st=>st.id===id);
  if(target==='content'){
   const before=scenarioParts(q.steps).before;st=before.find(st=>st.type==='text'&&!st.value.trim()||['image','audio','video'].includes(st.type)&&!media.has(st.mediaId));
@@ -638,7 +662,7 @@ const actions={
  'use-final-rules':()=>{if(activeRound()?.type!=='final')return;snapshot();activeQuestion().type='simple';changed();},
  'cat-settings':()=>catSettingsDialog(),
  'cat-choice':b=>selectCatChoice(b),
- 'answer-format':b=>changeFormat(b.dataset.type==='select'),
+ 'answer-format':b=>changeFormat(b.dataset.type),
  'option-mode':changeOptionMode,
  'add-option':()=>editOptions('add'),
  'remove-option':b=>editOptions('remove',Number(b.dataset.index)),
@@ -712,7 +736,7 @@ document.addEventListener('submit',ev=>{if(panelMotion.isClosing($('#dialog'))&&
   snapshot();for(const [key,value]of values)target[key]=['price','difficulty'].includes(key)?Number(value):value.trim();
  }
  closeDialog();changed();});
-function syncQuestionState(){const q=activeQuestion();if(!q)return;const standard=$('[data-standard-answer]');if(standard)standard.textContent=q.answer||answerPrompt(q);for(const st of q.steps){const card=$(`.studio-step[data-step="${st.id}"]`);if(!card)continue;card.querySelector('.studio-event-summary').textContent=stepSummary(st);if(st.type==='answer')card.querySelector('.studio-step-label').textContent=answerLabel(q,activeRound());}const bad=issues(pack,media).some(x=>x.question===q.id);const cell=$(`.studio-question-cell[data-id="${q.id}"]`);if(cell){cell.classList.toggle('complete',!bad);cell.title=cellTitle(q);}}
+function syncQuestionState(){const q=activeQuestion();if(!q)return;syncNumericAnswer(q);const standard=$('[data-standard-answer]');if(standard)standard.textContent=q.answer||answerPrompt(q);for(const st of q.steps){const card=$(`.studio-step[data-step="${st.id}"]`);if(!card)continue;card.querySelector('.studio-event-summary').textContent=stepSummary(st);if(st.type==='answer')card.querySelector('.studio-step-label').textContent=answerLabel(q,activeRound());}const bad=issues(pack,media).some(x=>x.question===q.id);const cell=$(`.studio-question-cell[data-id="${q.id}"]`);if(cell){cell.classList.toggle('complete',!bad);cell.title=cellTitle(q);}}
 
 document.addEventListener('change',ev=>{
  if(ev.target.matches('[name="correct-option"]'))editOptions('choose',Number(ev.target.value));

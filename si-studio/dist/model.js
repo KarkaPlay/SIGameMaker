@@ -135,25 +135,55 @@ export function optionError(q){
  return '';
 }
 
-export function setChoiceMode(q,enabled){
- if(Boolean(q.options)===enabled)return;
- if(enabled){
-  q.freeAnswer=q.answer;
-  if(q.savedOptions){
-   q.options=q.savedOptions;
-   delete q.savedOptions;
-   q.answer=q.options[selectedOptionIndex(q)]?.text||'';
-  }else{
-   q.options=Array.from({length:4},(_,i)=>({label:optionLabel(i),text:i?'':q.answer}));
-   q.correctOption='A';
-  }
- }else{
+export const answerFormat=q=>q.options?'select':q.answerType==='number'?'number':'text';
+const minAnswerNumber=-2147483648,maxAnswerNumber=2147483647;
+// SIGame parses both the answer and absolute deviation as signed 32-bit integers.
+export function isAnswerInteger(value,minimum=minAnswerNumber){
+ const text=String(value??'').trim();
+ return /^[+-]?\d+$/.test(text)&&Number(text)>=minimum&&Number(text)<=maxAnswerNumber;
+}
+export function numericAnswerError(q){
+ if(answerFormat(q)!=='number')return '';
+ if(!isAnswerInteger(q.answer))return 'Укажите целое число от −2147483648 до 2147483647';
+ if(!isAnswerInteger(q.answerDeviation,0))return 'Укажите целую неотрицательную погрешность до 2147483647';
+ return '';
+}
+export function numericAnswerRange(q){
+ if(answerFormat(q)!=='number'||numericAnswerError(q))return null;
+ const answer=Number(q.answer),deviation=Number(q.answerDeviation);
+ return [Math.max(minAnswerNumber,answer-deviation),Math.min(maxAnswerNumber,answer+deviation)];
+}
+export function setAnswerFormat(q,format){
+ const previous=answerFormat(q);
+ if(previous===format||!['text','select','number'].includes(format))return;
+ if(previous==='select'){
   q.savedOptions=q.options;
   delete q.options;
-  q.answer=q.freeAnswer||q.answer;
+ }else if(previous==='number'){
+  q.savedNumericAnswer=q.answer;
+  delete q.answerType;
+ }
+ if(previous!=='text'){
+  q.answer=q.freeAnswer??q.answer;
   delete q.freeAnswer;
  }
+ if(format==='text')return;
+ q.freeAnswer=q.answer;
+ if(format==='number'){
+  q.answerType='number';
+  q.answer=q.savedNumericAnswer??(isAnswerInteger(q.answer)?q.answer:'');
+  delete q.savedNumericAnswer;
+  q.answerDeviation??='0';
+ }else if(q.savedOptions){
+  q.options=q.savedOptions;
+  delete q.savedOptions;
+  q.answer=q.options[selectedOptionIndex(q)]?.text||'';
+ }else{
+  q.options=Array.from({length:4},(_,i)=>({label:optionLabel(i),text:i?'':q.answer}));
+  q.correctOption='A';
+ }
 }
+export const setChoiceMode=(q,enabled)=>setAnswerFormat(q,enabled?'select':'text');
 
 export function questionReadiness(q,r,media=new Map()){
  const split=q.steps.findIndex(s=>s.type==='answer'),answers=q.steps.filter(s=>s.type==='answer').length;
@@ -169,7 +199,7 @@ export function questionReadiness(q,r,media=new Map()){
  if(!Object.hasOwn(questionTypes,questionType(q)))typeErrors.push({message:'неподдерживаемый тип вопроса',detail:'Выберите поддерживаемый тип вопроса'});
  if(r.type==='final'&&questionType(q)!=='simple')typeErrors.push({message:'для финала нужен вопрос со скрытыми ставками, без аукциона и кота',detail:'В финале используются скрытые ставки всех игроков'});
  if(questionType(q)==='bagcat'){const error=catSettingsError(catSettings(q));if(error)typeErrors.push({message:error,detail:error});}
- const optionProblem=optionError(q);
+ const optionProblem=optionError(q)||numericAnswerError(q);
  const answerErrors=answers===0?[{message:'нет шага «Игроки отвечают»',detail:'Добавьте событие ответа игроков'}]:answers>1?[{message:'повторные попытки с подсказками пока не поддерживаются: SIGame раскрывает ответ после первого таймера',detail:'Оставьте одно событие ответа игроков'}]:[];
  return [
   check('content','Есть содержимое вопроса до ответа игроков',q.steps.slice(0,split<0?undefined:split).some(s=>s.type==='text'?s.value.trim():s.mediaId)?[]:[{message:'нет содержимого вопроса',detail:'Добавьте текст или медиа перед ответом игроков'}]),

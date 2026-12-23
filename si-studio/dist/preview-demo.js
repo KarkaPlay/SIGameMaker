@@ -1,10 +1,11 @@
 import {revealMode} from './scenario.js';
-import {questionType,catSettings,kinds,stepKind,stepSummary,answerLabel} from './model.js';
+import {questionType,catSettings,kinds,stepKind,stepSummary,answerLabel,answerFormat,numericAnswerRange} from './model.js';
 
 // Each stage has a deterministic local animation, with snapshots for back/restart.
 export function createPreviewDemo(q,round,theme){
  const type=round.type==='final'?'stakeAll':questionType(q),nominal=Math.max(0,Number(q.price)||0),base=Math.max(1000,nominal*10),right=q.answer.trim()||'Ответ не указан';
- const wrong=q.options?.find(o=>o.label!==q.correctOption)?.text||'Другой ответ';
+ const numeric=answerFormat(q)==='number',range=numericAnswerRange(q);
+ const wrong=numeric?(range?String(range[1]<2147483647?range[1]+1:range[0]>-2147483648?range[0]-1:'Нет ответа'):'Нет ответа'):(q.options?.find(o=>o.label!==q.correctOption)?.text||'Другой ответ');
  const race=type==='forAll'&&q.completionMode==='firstCorrect';
  const collectAll=type==='stakeAll'||(type==='forAll'&&!race);
  let players=Array.from({length:3},(_,i)=>({name:`Игрок ${i+1}`,score:base+i*500,hidden:false})),price=nominal,recipient=1;
@@ -42,7 +43,7 @@ export function createPreviewDemo(q,round,theme){
  const marker=q.steps.findIndex(st=>st.type==='answer'),split=marker<0?q.steps.length:marker,lastVisual=q.steps.slice(0,split).findLastIndex(st=>['text','image'].includes(st.type)&&(!st.placement||st.placement==='screen'));
  const contentFrame=(i,extra={})=>{const st=q.steps[i],kind=stepKind(st),replic=kind==='replic',previous=q.steps.slice(0,i).findLastIndex(s=>['text','image'].includes(s.type)&&(!s.placement||s.placement==='screen'));return add(kinds[kind][0],{kind,summary:stepSummary(st),contentIndex:replic?(previous>=0?previous:undefined):i,step:st,...(replic?{replic:st.value}:{}),...extra});};
  for(let i=0;i<split;i++)contentFrame(i);
- const duration=q.steps[marker]?.duration||10,answer=add(q.options?'Выбор из вариантов':answerLabel(q,round),{kind:'answer',summary:stepSummary(q.steps[marker]||{type:'answer',duration:0}),answerWindow:true,step:q.steps[marker]||{type:'answer',duration:0},contentIndex:lastVisual>=0?lastVisual:undefined,scene:q.options?'Выберите ответ':'Время ответа',clockSeconds:duration});
+ const duration=q.steps[marker]?.duration||10,answer=add(q.options?'Выбор из вариантов':numeric?'Числовой ответ':answerLabel(q,round),{kind:'answer',summary:stepSummary(q.steps[marker]||{type:'answer',duration:0}),answerWindow:true,step:q.steps[marker]||{type:'answer',duration:0},contentIndex:lastVisual>=0?lastVisual:undefined,scene:q.options?'Выберите ответ':numeric?'Введите целое число':'Время ответа',clockSeconds:duration});
  const think=fraction=>answer.events.push({duration:duration*1000*fraction,clock:true,players:snapshot()});
  if(type==='simple'){
   think(.3);judge(answer,0,false,price);think(.3);judge(answer,1,true,price);

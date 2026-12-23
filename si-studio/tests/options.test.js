@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {FixtureDOMParser} from './helpers/xml-parser.js';
-import {renameOption,optionMode,selectOption,selectedOptionIndex,setOptionMode,invalidOptionLabels,duplicateOptionIndices,initial,issues,optionLabel,orderOptionLabels,optionError,setChoiceMode,step} from '../dist/model.js';
+import {answerFormat,setAnswerFormat,numericAnswerRange,numericAnswerError,isAnswerInteger,renameOption,optionMode,selectOption,selectedOptionIndex,setOptionMode,invalidOptionLabels,duplicateOptionIndices,initial,issues,optionLabel,orderOptionLabels,optionError,setChoiceMode,step} from '../dist/model.js';
 import {siqFilename,contentXML,exportSIQ,importSIQ,SIQImportError} from '../dist/siq.js';
 import {createPreviewDemo} from '../dist/preview-demo.js';
 import {zipSync,strToU8} from '../dist/vendor/fflate.js';
 globalThis.DOMParser=FixtureDOMParser;
-const labelHelpers={optionMode,selectOption,selectedOptionIndex,setOptionMode,invalidOptionLabels};
+const labelHelpers={answerFormat,setAnswerFormat,numericAnswerRange,numericAnswerError,isAnswerInteger,optionMode,selectOption,selectedOptionIndex,setOptionMode,invalidOptionLabels};
 const first=p=>p.rounds[0].themes[0].questions[0];
 function fixture(){
  const p=initial(),q=first(p);setChoiceMode(q,true);
@@ -85,7 +85,7 @@ test('editor updates the correct label, blocks accidental reassignment and prese
 test('answer format keeps the selector, focuses it and animates only the answer panel',async()=>{
  const {readFileSync}=await import('node:fs'),vm=await import('node:vm');
  const src=readFileSync('dist/app.js','utf8'),q=first(fixture()),renders=[],focus=[],panels=[],history=[];
- const panel={querySelector:()=>null},buttons=['text','select'].map(type=>({
+ const panel={querySelector:()=>null},buttons=['text','select','number'].map(type=>({
   dataset:{type},setAttribute(name,value){this[name]=value;},
   focus(opts){assert.equal(opts.preventScroll,true);focus.push(type);}
  }));
@@ -95,12 +95,18 @@ test('answer format keeps the selector, focuses it and animates only the answer 
   setChoiceMode,optionError,btn:()=>'',e:String,answerExtraHTML:()=>'',syncQuestionState(){},
   changed:redraw=>renders.push(redraw),revealMotion:{run(el,update){panels.push(el);update();}}};
  vm.runInNewContext(src.slice(src.indexOf('function formatHTML('),src.indexOf('function editor()')),ctx);
- ctx.changeFormat(false);assert.match(panel.innerHTML,/id="correct-answer"/);
- assert.equal(control.dataset.second,'false');assert.equal(buttons[0]['aria-pressed'],'true');
- ctx.changeFormat(false);ctx.changeFormat(true);assert.match(panel.innerHTML,/Верный вариант 2" checked/);
- assert.equal(control.dataset.second,'true');assert.equal(buttons[1]['aria-pressed'],'true');
- assert.deepEqual(focus,['text','text','select']);assert.deepEqual(renders,[false,false]);
- assert.deepEqual(panels,[panel,panel]);assert.equal(history.length,2);
+ ctx.changeFormat("text");assert.match(panel.innerHTML,/id="correct-answer"/);
+ assert.equal(control.dataset.mode,'text');assert.equal(buttons[0]['aria-pressed'],'true');
+ ctx.changeFormat("text");ctx.changeFormat("select");assert.match(panel.innerHTML,/Верный вариант 2" checked/);
+ assert.equal(control.dataset.mode,'select');assert.equal(buttons[1]['aria-pressed'],'true');
+ ctx.changeFormat('number');assert.match(panel.innerHTML,/id="numeric-answer"/);
+ assert.match(panel.innerHTML,/id="answer-deviation"/);
+ assert.equal(control.dataset.mode,'number');assert.equal(buttons[2]['aria-pressed'],'true');
+ q.answer='100';q.answerDeviation='5';assert.match(ctx.numericAnswerHTML(q),/от 95 до 105 включительно/);
+ ctx.changeFormat('select');assert.match(panel.innerHTML,/Верный вариант 2" checked/);
+ ctx.changeFormat('number');assert.match(panel.innerHTML,/от 95 до 105 включительно/);
+ assert.deepEqual(focus,['text','text','select','number','select','number']);assert.deepEqual(renders,[false,false,false,false,false]);
+ assert.deepEqual(panels,[panel,panel,panel,panel,panel]);assert.equal(history.length,5);
 });
 
 test('preserve imported keys and repair out-of-order legacy drafts on deletion and addition',async()=>{
