@@ -9,8 +9,8 @@ import {createAnswerListMotion} from './answer-list-motion.js';
 import {createPanelMotion} from './panel-motion.js';
 import {roundMultiplier,newRoundTheme,newQuestionPrice,newRound,validMultiplier,interludePrice,roundSettingsError,applyRoundSettings,resizedThemeQuestions} from './pricing.js';
 import {scenarioParts,insertScenarioStep,ensureAnswerStep,removeScenarioStep,revealMode,setRevealMode,canReorderScenario} from './scenario.js';
-import {uid,kinds,stepKind,step,stepSummary,question,initial,questions,issues,answerEntries,updateAnswerEntries,questionChecklist,questionTypes,questionType,isAuction,auctionLabel,answerLabel,canAddQuestion,catSettings,catSettingsError} from './model.js';
-import {exportSIQ} from './siq.js';
+import {renameOption,optionMode,selectedOptionIndex,selectOption,setOptionMode,invalidOptionLabels,duplicateOptionIndices,orderOptionLabels,optionError,setChoiceMode,uid,kinds,stepKind,step,stepSummary,question,initial,questions,issues,answerEntries,updateAnswerEntries,questionChecklist,questionTypes,questionType,isAuction,auctionLabel,answerLabel,canAddQuestion,catSettings,catSettingsError} from './model.js';
+import {exportSIQ,siqFilename} from './siq.js';
 import {importReportHTML,importReadyHTML} from './import-report.js';
 import {createImportReview} from './import-review.js';
 import {createImportMotion} from './import-motion.js';
@@ -72,7 +72,115 @@ function saveFinalThemeName(input){
  }
  changed(false);syncQuestionState();
 }
-function editor(){const t=activeTheme(),q=activeQuestion();if(!q)return `<section class="studio-question-pane studio-empty"><span>✦</span><h2>С чего начнём?</h2><p>Добавьте тему или выберите вопрос на поле слева.</p>${btn(t?'add-question':activeRound()?'add-theme':'add-round','+ Добавить '+(t?'вопрос':activeRound()?'тему':'раунд'),'primary')}</section>`;const bad=issues(pack,media).some(x=>x.question===q.id);return `<section class="studio-question-pane" aria-labelledby="question-title"><div class="studio-question-heading ${activeRound()?.type==='final'?'studio-final-question-heading':''}"><div>${questionHeadingHTML(t,q,bad)}</div><div class="studio-question-actions">${btn('preview','▷ Смотреть','secondary','title="Предпросмотр вопроса"')}${btn('delete-question',icon('trash'),'icon-button studio-delete-question',activeRound()?.type==='final'&&t.questions.length===1?'aria-label="Удалить тему с вопросом" title="Удалить тему с вопросом"':'aria-label="Удалить вопрос" title="Удалить вопрос"')}</div></div><div class="studio-question-content" data-question="${q.id}">${questionTypeHTML(q)}${scenarioHTML(q)}<section class="studio-answer" aria-labelledby="correct-answer-title"><div class="studio-answer-heading"><div class="studio-answer-copy"><h2 id="correct-answer-title"><label for="correct-answer">Правильный ответ</label></h2><p id="correct-answer-hint">До ответа видит только ведущий</p></div></div><textarea rows="1" id="correct-answer" aria-describedby="correct-answer-hint" data-field="answer" placeholder="Что должны назвать игроки?">${e(q.answer)}</textarea>${answerExtraHTML(q)}</section></div></section>`;}
+function answerPrompt(q){
+ return q.options?'Укажите правильный вариант ниже':'Заполните поле «Правильный ответ» ниже';
+}
+function formatHTML(q){
+ return `<section class="studio-format"><h2 class="studio-type-label">Формат ответа</h2><div class="studio-binary-switch studio-format-switch studio-reveal-mode" data-second="${!!q.options}" role="group" aria-label="Формат ответа"><span class="studio-binary-thumb" aria-hidden="true"></span>${[['text','Свой ответ'],['select','Выбор из вариантов']].map(([mode,label])=>btn('answer-format',label,'studio-binary-option',`data-type="${mode}" aria-pressed="${!!q.options===(mode==='select')}"`)).join('')}</div></section>`;
+}
+function answerCardHTML(q){
+ return `<section data-reveal-body class="studio-answer" aria-labelledby="correct-answer-title">${q.options?optionsHTML(q):`<div class="studio-answer-heading"><div class="studio-answer-copy"><h2 id="correct-answer-title"><label for="correct-answer">Правильный ответ</label></h2><p id="correct-answer-hint">До ответа видит только ведущий</p></div></div><textarea rows="1" id="correct-answer" class="studio-free-answer" aria-describedby="correct-answer-hint" data-field="answer" placeholder="Что должны назвать игроки?">${e(q.answer)}</textarea>`}${answerExtraHTML(q)}</section>`;
+}
+function syncOptionDuplicates(options,rows){
+ const duplicates=duplicateOptionIndices(options);
+ for(const field of rows.querySelectorAll('[data-option]')){
+  const invalid=String(duplicates.has(Number(field.dataset.option)));
+  if(field.getAttribute('aria-invalid')!==invalid)field.setAttribute('aria-invalid',invalid);
+ }
+}
+function optionRowsHTML(q){
+ const duplicates=duplicateOptionIndices(q.options),invalid=invalidOptionLabels(q.options);
+ const custom=optionMode(q)==='custom',selected=selectedOptionIndex(q);
+ return q.options.map(({text,label},i)=>`<div class="studio-option${custom?' is-custom':''}">
+  <label title="Отметить правильный ответ">
+   <input type="radio" name="correct-option" value="${i}" aria-label="Верный вариант ${custom?i+1:e(label)}" ${i===selected?'checked':''}>
+   <span aria-hidden="true">${custom?'':e(label)}</span>
+  </label>
+  ${custom?`<input type="text" class="studio-option-key" data-option-key="${i}" aria-label="Метка варианта ${i+1}" placeholder="Метка" aria-invalid="${invalid.has(i)}" value="${e(label)}">`:''}
+  <div class="studio-option-field"><textarea rows="1" data-option="${i}" aria-invalid="${duplicates.has(i)}" aria-errormessage="option-repeat-${i}" aria-label="Вариант ${custom?i+1:e(label)}" placeholder="Вариант ${i+1}">${e(text)}</textarea>
+   <span class="studio-option-repeat" id="option-repeat-${i}">Повтор</span></div>
+  ${btn('remove-option','×','icon-button',`data-index="${i}" aria-label="Удалить вариант ${custom?i+1:e(label)}" title="Удалить вариант" ${q.options.length<=2?'disabled':''}`)}
+ </div>`).join('');
+}
+const optionModes={letters:'Буквы',numbers:'Цифры',custom:'Своё'};
+function optionsHTML(q){
+ const mode=optionMode(q);
+ return `<div class="studio-answer-heading"><div class="studio-answer-copy">
+ <h2 id="correct-answer-title">Варианты ответа</h2>
+ <p>Нажмите кнопку слева от правильного ответа.</p></div></div>
+ <div class="studio-option-settings"><span>Метки</span>
+ <div class="studio-binary-switch studio-key-switch" role="group" aria-label="Метки вариантов" data-mode="${mode}">
+ <span class="studio-binary-thumb" aria-hidden="true"></span>
+ ${Object.entries(optionModes).map(([key,title])=>btn('option-mode',title,'studio-binary-option',`data-mode="${key}" aria-pressed="${key===mode}"`)).join('')}
+ </div></div>
+ <fieldset class="studio-options" aria-label="Выберите правильный вариант">${optionRowsHTML(q)}</fieldset>
+ <div class="studio-option-footer">
+ ${btn('add-option','<span aria-hidden="true">+</span> Добавить вариант','studio-option-add')}
+ <p data-option-error aria-live="polite">${e(optionError(q))}</p></div>
+ ${q.alternatives||q.wrong?'<p class="studio-option-note">Другие формулировки останутся в черновике. В пак войдут только эти варианты.</p>':''}`;
+}
+function changeFormat(enabled){
+ const q=activeQuestion(),panel=$('[data-answer-panel]'),control=$('.studio-format-switch');
+ if(!q||!panel||!control)return;
+ if(!!q.options!==enabled){
+  snapshot();setChoiceMode(q,enabled);focused=false;
+  control.dataset.second=String(enabled);
+  for(const button of control.querySelectorAll('[data-type]')){
+   button.setAttribute('aria-pressed',String((button.dataset.type==='select')===enabled));
+  }
+  revealMotion.run(panel,()=>{
+   panel.innerHTML=answerCardHTML(q);
+   const field=panel.querySelector('#correct-answer');
+   if(field){
+    field.style.transition='none';fitText(field);
+    field.getBoundingClientRect();
+    field.style.removeProperty('transition');
+   }
+  });
+  changed(false);syncQuestionState();
+ }
+ control.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+}
+function changeOptionMode(button){
+ const q=activeQuestion(),mode=button.dataset.mode;
+ if(!q?.options||mode===optionMode(q))return;
+ snapshot();focused=false;
+ setOptionMode(q,mode);
+ const control=button.closest('.studio-key-switch');
+ control.dataset.mode=mode;
+ for(const b of control.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b===button));
+ $('.studio-options').innerHTML=optionRowsHTML(q);
+ $('[data-option-error]').textContent=optionError(q);
+ changed(false);syncQuestionState();
+}
+function editOptions(action,index){
+ const q=activeQuestion();if(!q?.options)return;
+ const list=q.options,selected=selectedOptionIndex(q);
+ if(action!=='add'&&!list[index])return;
+ if(action==='remove'&&list.length<=2)return;
+ if(action==='choose'&&selected===index)return;
+ snapshot();focused=false;
+ q.labelMode=optionMode(q);
+ if(action==='add'){
+  index=list.length;
+  list.push({label:'',text:''});
+  selectOption(q,selected);
+ }else if(action==='remove'){
+  list.splice(index,1);
+  selectOption(q,index===selected?-1:selected-Number(index<selected));
+  index=Math.min(index,list.length-1);
+ }else selectOption(q,index);
+ if(action!=='choose')orderOptionLabels(q);
+ const rows=$('.studio-options');
+ if(action!=='choose'&&rows){
+  rows.innerHTML=optionRowsHTML(q);
+  const target=action==='add'&&q.labelMode==='custom'?'data-option-key':'data-option';
+  rows.querySelector(`[${target}="${index}"]`)?.focus();
+ }
+ $('[data-option-error]').textContent=optionError(q);
+ changed(false);syncQuestionState();
+}
+function editor(){const t=activeTheme(),q=activeQuestion();if(!q)return `<section class="studio-question-pane studio-empty"><span>✦</span><h2>С чего начнём?</h2><p>Добавьте тему или выберите вопрос на поле слева.</p>${btn(t?'add-question':activeRound()?'add-theme':'add-round','+ Добавить '+(t?'вопрос':activeRound()?'тему':'раунд'),'primary')}</section>`;const bad=issues(pack,media).some(x=>x.question===q.id);return `<section class="studio-question-pane" aria-labelledby="question-title"><div class="studio-question-heading ${activeRound()?.type==='final'?'studio-final-question-heading':''}"><div>${questionHeadingHTML(t,q,bad)}</div><div class="studio-question-actions">${btn('preview','▷ Смотреть','secondary','title="Предпросмотр вопроса"')}${btn('delete-question',icon('trash'),'icon-button studio-delete-question',activeRound()?.type==='final'&&t.questions.length===1?'aria-label="Удалить тему с вопросом" title="Удалить тему с вопросом"':'aria-label="Удалить вопрос" title="Удалить вопрос"')}</div></div><div class="studio-question-content" data-question="${q.id}">${questionTypeHTML(q)}${scenarioHTML(q)}${formatHTML(q)}<div class="studio-answer-panel" data-answer-panel>${answerCardHTML(q)}</div></div></section>`;}
 const answerListTitles={alternatives:'Другие верные формулировки',wrong:'Неверные ответы'};
 function answerListHTML(q,field){const entries=answerEntries(q[field]),title=answerListTitles[field];
  return `<section class="studio-answer-list" data-answer-list="${field}" aria-label="${title}"><ul role="list"><li class="studio-answer-list-heading" role="presentation">${title}:</li>${entries.map((text,i)=>`<li>${btn('answer-entry-edit',e(text),'studio-answer-entry',`data-answer-field="${field}" data-index="${i}" aria-label="Изменить ответ: ${e(text)}" title="${e(text)} — изменить"`)}</li>`).join('')}<li class="studio-answer-add-slot" role="presentation">${btn('answer-entry-add','+','studio-answer-list-add',`data-answer-field="${field}" aria-label="Добавить: ${title.toLowerCase()}" title="Добавить ответ"`)}</li></ul></section>`;
@@ -96,7 +204,7 @@ function updateAnswerList(q,field,{index,after,remove}){
 }
 
 function answerExtraHTML(q){const open=answerExtraOwner===q.id&&answerExtraOpen;
- return `<div class="studio-extra ${open?'is-open':''}">${btn('toggle-answer-extra','<span>Варианты ответа и заметки</span><span class="studio-extra-chevron" aria-hidden="true">⌄</span>','studio-extra-toggle',`aria-expanded="${open}" aria-controls="answer-extra-content"`)}<div class="studio-extra-reveal" id="answer-extra-content" aria-hidden="${!open}" ${open?'':'inert'}><div class="studio-extra-clip"><div class="studio-extra-fields">${answerListHTML(q,'alternatives')}${answerListHTML(q,'wrong')}<label>Комментарий ведущему<textarea data-field="comment" placeholder="Уточнения и пояснения">${e(q.comment)}</textarea></label><label>Источник<input data-field="source" value="${e(q.source)}" placeholder="Ссылка или название источника"></label></div></div></div></div>`;
+ return `<div class="studio-extra ${open?'is-open':''}">${btn('toggle-answer-extra',`<span>${q.options?'Заметки':'Варианты ответа и заметки'}</span><span class="studio-extra-chevron" aria-hidden="true">⌄</span>`,'studio-extra-toggle',`aria-expanded="${open}" aria-controls="answer-extra-content"`)}<div class="studio-extra-reveal" id="answer-extra-content" aria-hidden="${!open}" ${open?'':'inert'}><div class="studio-extra-clip"><div class="studio-extra-fields">${q.options?'':answerListHTML(q,'alternatives')+answerListHTML(q,'wrong')}<label>Комментарий ведущему<textarea data-field="comment" placeholder="Уточнения и пояснения">${e(q.comment)}</textarea></label><label>Источник<input data-field="source" value="${e(q.source)}" placeholder="Ссылка или название источника"></label></div></div></div></div>`;
 }
 function toggleAnswerExtra(button){
  const block=button.closest('.studio-extra'),open=!block.classList.contains('is-open');answerExtraOwner=activeQuestion().id;answerExtraOpen=open;
@@ -137,7 +245,7 @@ async function fixReadiness(button){
  await closeDialog();if(activeQuestion()?.id!==owner||screen!=='editor')return;
  if(target==='type'){if(questionType(q)==='bagcat')catSettingsDialog();else questionTypePicker($('#question-type'));return;}
  if(target==='reveal'){const control=$('[data-action="reveal-mode"][data-mode="standard"]');control?.scrollIntoView({block:'nearest'});control?.focus({preventScroll:true});return;}
- if(target==='answer'){const input=$('#correct-answer');input?.scrollIntoView({block:'nearest'});input?.focus({preventScroll:true});return;}
+ if(target==='answer'){const input=$('.studio-option textarea, #correct-answer');input?.scrollIntoView({block:'nearest'});input?.focus({preventScroll:true});return;}
  let st=q.steps.find(st=>st.id===id);
  if(target==='content'){
   const before=scenarioParts(q.steps).before;st=before.find(st=>st.type==='text'&&!st.value.trim()||['image','audio','video'].includes(st.type)&&!media.has(st.mediaId));
@@ -154,7 +262,7 @@ async function fixReadiness(button){
 const questionTypeChoices=[['simple','Обычный вопрос',icon('grid')],['forAll','Отвечают все',icon('group')],['stake','Вопрос-аукцион',icon('auction')],['bagcat','Кот в мешке','?'],['noRisk','Без риска',icon('heart')]];
 function questionTypeHTML(q){if(activeRound()?.type==='final')return `<section class="studio-final-rules"><strong>Скрытые ставки</strong><p>Все финалисты делают свою ставку и отвечают письменно. Стоимость определяется ставкой каждого игрока.</p>${questionType(q)!=='simple'?btn('use-final-rules','Применить правила финала','secondary'):''}</section>`;
  const type=questionType(q),choice=questionTypeChoices.find(c=>c[0]===(isAuction(q)?'stake':type))||questionTypeChoices[0];
- return `<section class="studio-question-type" aria-labelledby="question-type-title"><h2 class="studio-type-label" id="question-type-title">Тип вопроса</h2><div class="studio-type-rows"><div class="studio-type-row">${btn('question-type-picker',`<span class="studio-round-choice-symbol" aria-hidden="true">${choice[2]}</span><span>${choice[1]}</span>`,'studio-round-choice studio-type-trigger',`id="question-type" aria-label="Тип вопроса: ${choice[1]}" aria-haspopup="dialog"`)}<p id="question-type-help">${isAuction(q)?'Игроки делают ставки. За верный ответ ставка прибавляется, за неверный — вычитается.':type==='forAll'?'Все игроки отвечают письменно и одновременно, без кнопки и ставок.':type==='bagcat'?catHelp(q):type==='noRisk'?`Отвечает выбравший вопрос. За верный ответ — ${q.price*2}, за ошибку — без потери очков.`:'Отвечает первый нажавший кнопку. После ошибки могут отвечать другие игроки.'}</p></div>${type==='forAll'?allModeHTML(q):isAuction(q)?`<section class="studio-mode-panel"><header><div class="studio-auction-switch studio-binary-switch" data-second="${questionType(q)==='stakeAll'}" role="group" aria-label="Режим аукциона"><span class="studio-binary-thumb" aria-hidden="true"></span>${[['stake','Открытые торги'],['stakeAll','Скрытые ставки']].map(([mode,label])=>btn('select-auction-mode',label,'studio-binary-option',`data-type="${mode}" aria-pressed="${questionType(q)===mode}"`)).join('')}</div></header><dl class="studio-mode-summary"><div><dt>Как проходит</dt><dd>${auctionHelp(q)}</dd></div></dl></section>`:type==='bagcat'?`<section class="studio-mode-panel"><header>${btn('cat-settings','Настроить кота','secondary','aria-haspopup="dialog" aria-controls="step-editor" aria-expanded="false"')}</header><dl class="studio-mode-summary" data-cat-summary>${catSummary(q)}</dl></section>`:''}</div></section>`;
+ return `<section class="studio-question-type" aria-labelledby="question-type-title"><h2 class="studio-type-label" id="question-type-title">Тип вопроса</h2><div class="studio-type-rows"><div class="studio-type-row">${btn('question-type-picker',`<span class="studio-round-choice-symbol" aria-hidden="true">${choice[2]}</span><span>${choice[1]}</span>`,'studio-round-choice studio-type-trigger',`id="question-type" aria-label="Тип вопроса: ${choice[1]}" aria-haspopup="dialog"`)}<p id="question-type-help">${isAuction(q)?'Игроки делают ставки. За верный ответ ставка прибавляется, за неверный — вычитается.':type==='forAll'?'Все игроки отвечают одновременно, без кнопки и ставок.':type==='bagcat'?catHelp(q):type==='noRisk'?`Отвечает выбравший вопрос. За верный ответ — ${q.price*2}, за ошибку — без потери очков.`:'Отвечает первый нажавший кнопку. После ошибки могут отвечать другие игроки.'}</p></div>${type==='forAll'?allModeHTML(q):isAuction(q)?`<section class="studio-mode-panel"><header><div class="studio-auction-switch studio-binary-switch" data-second="${questionType(q)==='stakeAll'}" role="group" aria-label="Режим аукциона"><span class="studio-binary-thumb" aria-hidden="true"></span>${[['stake','Открытые торги'],['stakeAll','Скрытые ставки']].map(([mode,label])=>btn('select-auction-mode',label,'studio-binary-option',`data-type="${mode}" aria-pressed="${questionType(q)===mode}"`)).join('')}</div></header><dl class="studio-mode-summary"><div><dt>Как проходит</dt><dd>${auctionHelp(q)}</dd></div></dl></section>`:type==='bagcat'?`<section class="studio-mode-panel"><header>${btn('cat-settings','Настроить кота','secondary','aria-haspopup="dialog" aria-controls="step-editor" aria-expanded="false"')}</header><dl class="studio-mode-summary" data-cat-summary>${catSummary(q)}</dl></section>`:''}</div></section>`;
 }
 function focusMode(selector,type,second){
   const control=$(selector),thumb=control?.querySelector('.studio-binary-thumb');
@@ -241,7 +349,7 @@ function questionTypePicker(anchor){
 function stepPalette(section,disabled=false){return `<div class="studio-step-palette"><div>${['text','image','audio','video','replic'].map(type=>btn('add-step',`<span aria-hidden="true">${kinds[type][1]}</span> ${{text:'Текст',image:'Фото',audio:'Аудио',video:'Видео',replic:'Слово ведущего'}[type]}`,'studio-add-step',`data-type="${type}" data-section="${section}" ${disabled?'disabled':''}`)).join('')}</div></div>`;}
 function revealContentHTML(q){
  const custom=revealMode(q)==='custom',parts=scenarioParts(q.steps);
- return `<div data-reveal-body><div class="studio-section-steps">${custom?parts.after.map(st=>stepCard(st,q.steps.indexOf(st),q)).join(''):`<div class="studio-event-row"><article class="studio-step studio-timeline-event studio-type-answer studio-standard-reveal" data-step="standard-reveal-${q.id}"><span class="studio-step-handle" aria-hidden="true"></span><div class="studio-event-trigger"><span class="studio-step-number">${String(q.steps.length+1).padStart(2,'0')}</span><span class="studio-step-symbol answer" aria-hidden="true">✓</span><span class="studio-event-copy"><strong class="studio-step-label">Показать правильный ответ</strong><span class="studio-event-summary" data-standard-answer>${e(q.answer)||'Заполните поле «Правильный ответ» ниже'}</span></span></div></article></div>`}</div>${custom?stepPalette('after',!parts.answer.length):''}</div>`;
+ return `<div data-reveal-body><div class="studio-section-steps">${custom?parts.after.map(st=>stepCard(st,q.steps.indexOf(st),q)).join(''):`<div class="studio-event-row"><article class="studio-step studio-timeline-event studio-type-answer studio-standard-reveal" data-step="standard-reveal-${q.id}"><span class="studio-step-handle" aria-hidden="true"></span><div class="studio-event-trigger"><span class="studio-step-number">${String(q.steps.length+1).padStart(2,'0')}</span><span class="studio-step-symbol answer" aria-hidden="true">✓</span><span class="studio-event-copy"><strong class="studio-step-label">Показать правильный ответ</strong><span class="studio-event-summary" data-standard-answer>${e(q.answer)||answerPrompt(q)}</span></span></div></article></div>`}</div>${custom?stepPalette('after',!parts.answer.length):''}</div>`;
 }
 function scenarioHTML(q){
  const parts=scenarioParts(q.steps);
@@ -350,7 +458,7 @@ async function openMerger(){
  $('#app').append(mergerRoot);
  await merger.open();
 }
-function render(){roundDrag?.cancel();revealMotion.stop($('[data-reveal-content]'));document.body.classList.remove('at-merge');if(stepWindow.open&&(screen!=='editor'||activeQuestion()?.id!==stepOwner))closeStepEditor(true);const motionBefore=captureEditorMotion();document.body.classList.toggle('at-home',screen==='home');document.body.classList.toggle('at-setup',screen==='setup');document.body.classList.toggle('at-editor',screen==='editor');if(screen==='setup'){mountSetup($('#app'),{entryOrigin:setupEntryOrigin,entryScene:setupEntryScene,hasDraft,draftName:pack.name,onCreate:next=>startPack(next,next.name),onCancel:home=>{screen='home';render();if(home)$('#app').replaceChildren(home);},onBackup:async()=>{await loadMedia();return download();}});setupEntryOrigin=null;setupEntryScene=null;return;}if(screen==='home'){$('#app').innerHTML=welcomeHTML(pack,hasDraft,storageOK);return;}const roundScroll=$('.studio-round-tabs')?.scrollLeft||0;const oldLogo=$('.studio-header .brand-logo'),oldBoard=$('.studio-board-scroll'),oldQuestion=$('.studio-question-content');const r=activeRound(),t=activeTheme(),q=activeQuestion();const boardScroll=oldBoard?.dataset.round===r?.id?{top:oldBoard.scrollTop,left:oldBoard.scrollLeft}:null,questionScroll=oldQuestion?.dataset.question===q?.id?oldQuestion.scrollTop:0;roundId=r?.id;themeId=t?.id;questionId=q?.id;$('#app').innerHTML=`<div class="studio-shell"><header class="studio-header"><a class="brand" href="./" data-action="home" aria-label="SIGameMaker — на главную"><img class="brand-logo" src="./assets/logo-horizontal.png" alt="SIGameMaker"></a><span class="studio-header-divider"></span>${btn('pack-settings',`<span>${e(pack.name)}</span>${icon('settings')}`,'studio-pack-name',`title="${e(pack.name)} · Настройки пака" aria-label="Настройки пака: ${e(pack.name)}" aria-haspopup="dialog"`)}<span class="studio-save" id="save-status">${!storageOK?'Не сохранено':saveRevision>savedRevision?'Сохраняем…':'Сохранено на устройстве'}</span><div class="studio-history">${btn('undo','↶','icon-button','aria-label="Отменить" '+(!history.length?'disabled':''))}${btn('redo','↷','icon-button','aria-label="Повторить" '+(!future.length?'disabled':''))}</div><nav class="studio-header-actions" aria-label="Действия с паком">${btn('view-media',(collectLibraryMedia(pack).some(item=>oversizedMedia(media.get(item.id)?.size))?'⚠':icon('media'))+'<span>Медиатека</span>','studio-header-button '+(collectLibraryMedia(pack).some(item=>oversizedMedia(media.get(item.id)?.size))?'has-media-warning':''))}${btn('home',icon('home')+'<span>В меню</span>','studio-header-button','aria-label="Вернуться в меню"')}</nav>${btn('export','↓ Экспорт .siq','primary')}</header><div class="studio-round-bar"><nav class="studio-round-tabs" aria-label="Раунды пака">${pack.rounds.map((rr,i)=>`<div class="studio-round-item" data-round-id="${rr.id}" ${rr.id===r?.id?'data-current="true"':''}>${btn('round-handle','⠿','studio-round-handle',`aria-label="Переместить раунд ${e(rr.name)}" title="Перетащите, чтобы изменить порядок · Alt + ← / →" aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight" ${pack.rounds.length<2?'disabled':''}`)}${btn('select-round',`<span data-round-number>${rr.type==='final'?'⚑':rr.type==='interlude'?'♪':String(i+1).padStart(2,'0')}</span><span class="studio-round-name">${e(rr.name)}</span>`,'studio-round-tab',`data-id="${rr.id}" ${rr.id===r?.id?'aria-current="true"':''}`)}${btn('round-settings',icon('settings'),'studio-round-settings',`data-id="${rr.id}" aria-label="Настройки раунда ${e(rr.name)}" title="Настройки раунда ${e(rr.name)}"`)}</div>`).join('')}${btn('add-round','+','studio-add-round','aria-label="Добавить раунд" title="Добавить раунд"')}</nav></div><main class="studio-workspace">${board()}${editor()}</main></div>`;$('.studio-round-tabs').scrollLeft=roundScroll;if(oldLogo)$('.studio-header .brand-logo')?.replaceWith(oldLogo);if(boardScroll)$('.studio-board-scroll').scrollTo(boardScroll.left,boardScroll.top);const content=$('.studio-question-content');if(content)content.scrollTop=questionScroll;animateEditorMotion(motionBefore);if(stepWindow.open&&!panelMotion.isClosing(stepWindow))paintStepEditor();}
+function render(){roundDrag?.cancel();revealMotion.stop($('[data-reveal-content]'));revealMotion.stop($('[data-answer-panel]'));document.body.classList.remove('at-merge');if(stepWindow.open&&(screen!=='editor'||activeQuestion()?.id!==stepOwner))closeStepEditor(true);const motionBefore=captureEditorMotion();document.body.classList.toggle('at-home',screen==='home');document.body.classList.toggle('at-setup',screen==='setup');document.body.classList.toggle('at-editor',screen==='editor');if(screen==='setup'){mountSetup($('#app'),{entryOrigin:setupEntryOrigin,entryScene:setupEntryScene,hasDraft,draftName:pack.name,onCreate:next=>startPack(next,next.name),onCancel:home=>{screen='home';render();if(home)$('#app').replaceChildren(home);},onBackup:async()=>{await loadMedia();return download();}});setupEntryOrigin=null;setupEntryScene=null;return;}if(screen==='home'){$('#app').innerHTML=welcomeHTML(pack,hasDraft,storageOK);return;}const roundScroll=$('.studio-round-tabs')?.scrollLeft||0;const oldLogo=$('.studio-header .brand-logo'),oldBoard=$('.studio-board-scroll'),oldQuestion=$('.studio-question-content');const r=activeRound(),t=activeTheme(),q=activeQuestion();const boardScroll=oldBoard?.dataset.round===r?.id?{top:oldBoard.scrollTop,left:oldBoard.scrollLeft}:null,questionScroll=oldQuestion?.dataset.question===q?.id?oldQuestion.scrollTop:0;roundId=r?.id;themeId=t?.id;questionId=q?.id;$('#app').innerHTML=`<div class="studio-shell"><header class="studio-header"><a class="brand" href="./" data-action="home" aria-label="SIGameMaker — на главную"><img class="brand-logo" src="./assets/logo-horizontal.png" alt="SIGameMaker"></a><span class="studio-header-divider"></span>${btn('pack-settings',`<span>${e(pack.name)}</span>${icon('settings')}`,'studio-pack-name',`title="${e(pack.name)} · Настройки пака" aria-label="Настройки пака: ${e(pack.name)}" aria-haspopup="dialog"`)}<span class="studio-save" id="save-status">${!storageOK?'Не сохранено':saveRevision>savedRevision?'Сохраняем…':'Сохранено на устройстве'}</span><div class="studio-history">${btn('undo','↶','icon-button','aria-label="Отменить" '+(!history.length?'disabled':''))}${btn('redo','↷','icon-button','aria-label="Повторить" '+(!future.length?'disabled':''))}</div><nav class="studio-header-actions" aria-label="Действия с паком">${btn('view-media',(collectLibraryMedia(pack).some(item=>oversizedMedia(media.get(item.id)?.size))?'⚠':icon('media'))+'<span>Медиатека</span>','studio-header-button '+(collectLibraryMedia(pack).some(item=>oversizedMedia(media.get(item.id)?.size))?'has-media-warning':''))}${btn('home',icon('home')+'<span>В меню</span>','studio-header-button','aria-label="Вернуться в меню"')}</nav>${btn('export','↓ Экспорт .siq','primary')}</header><div class="studio-round-bar"><nav class="studio-round-tabs" aria-label="Раунды пака">${pack.rounds.map((rr,i)=>`<div class="studio-round-item" data-round-id="${rr.id}" ${rr.id===r?.id?'data-current="true"':''}>${btn('round-handle','⠿','studio-round-handle',`aria-label="Переместить раунд ${e(rr.name)}" title="Перетащите, чтобы изменить порядок · Alt + ← / →" aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight" ${pack.rounds.length<2?'disabled':''}`)}${btn('select-round',`<span data-round-number>${rr.type==='final'?'⚑':rr.type==='interlude'?'♪':String(i+1).padStart(2,'0')}</span><span class="studio-round-name">${e(rr.name)}</span>`,'studio-round-tab',`data-id="${rr.id}" ${rr.id===r?.id?'aria-current="true"':''}`)}${btn('round-settings',icon('settings'),'studio-round-settings',`data-id="${rr.id}" aria-label="Настройки раунда ${e(rr.name)}" title="Настройки раунда ${e(rr.name)}"`)}</div>`).join('')}${btn('add-round','+','studio-add-round','aria-label="Добавить раунд" title="Добавить раунд"')}</nav></div><main class="studio-workspace">${board()}${editor()}</main></div>`;$('.studio-round-tabs').scrollLeft=roundScroll;if(oldLogo)$('.studio-header .brand-logo')?.replaceWith(oldLogo);if(boardScroll)$('.studio-board-scroll').scrollTo(boardScroll.left,boardScroll.top);const content=$('.studio-question-content');if(content)content.scrollTop=questionScroll;animateEditorMotion(motionBefore);if(stepWindow.open&&!panelMotion.isClosing(stepWindow))paintStepEditor();}
 function dialog(title,body,foot='',anchor=null){disposeMediaLibrary();disposeMediaLibrary=()=>{};closeStepEditor(true);stopPreviewTimer();previewReading();const d=$('#dialog');if(panelMotion.isClosing(d))closeDialog(true);if(d.open&&d.classList.contains('studio-settings-popover'))closeDialog(true);clearSettingsAnchor();d.className=anchor?'studio-settings-popover':'';d.innerHTML=`<div class="dialog-heading"><h2 id="dialog-title" tabindex="-1" autofocus>${title}</h2>${btn('close-dialog','×','icon-button','aria-label="Закрыть"')}</div>${body}${foot?`<div class="dialog-footer">${foot}</div>`:''}`;d.removeAttribute('aria-label');d.setAttribute('aria-labelledby','dialog-title');if(!d.open)d.showModal();d.querySelector('#dialog-title').focus({preventScroll:true});syncNumberControls(d);if(anchor)anchorSettings(d,anchor);else panelMotion.open(d);}
 function closeDialog(immediate=false){previewStageMotion.stop();const d=$('#dialog'),dispose=disposeMediaLibrary;disposeMediaLibrary=()=>{};stopPreviewTimer();previewReading();importMotion.stop(d);return panelMotion.close(d,{immediate}).then(()=>{dispose();});}
 // Settings keep their focus/keyboard behavior while opening beside their trigger.
@@ -441,13 +549,13 @@ function settings(type,id,anchor){
  if(type==='pack')editableSettingsTitle('pack',pack.name);
 }
 function showValidation(forExport=false){const list=issues(pack,media);if(!list.length){if(forExport)return download();toast('Пак готов к игре!');return;}dialog('Немного доработаем пак',`<p class="dialog-description">Перед экспортом исправьте ${list.length} замечаний.</p><div class="issues-list">${list.map(x=>`<button data-action="go-issue" data-round="${x.round||''}" data-theme="${x.theme||''}" data-id="${x.question||''}"><span>!</span>${e(x.message)} <b>›</b></button>`).join('')}</div>`);}
-async function download(){const b=$('[data-action="export"]');if(b)b.disabled=true;try{const bytes=await exportSIQ(pack,media),link=document.createElement('a'),href=URL.createObjectURL(new Blob([bytes],{type:'application/zip'}));link.href=href;link.download=`${pack.name.replace(/[\\/:*?"<>|]/g,'_')||'pack'}.siq`;link.click();setTimeout(()=>URL.revokeObjectURL(href),10000);toast('Пак .siq готов. Загрузите его в SIGame.');return true;}catch(err){toast(err.message);return false;}finally{if(b)b.disabled=false;}}
+async function download(){const b=$('[data-action="export"]');if(b)b.disabled=true;try{const bytes=await exportSIQ(pack,media),link=document.createElement('a'),href=URL.createObjectURL(new Blob([bytes],{type:'application/zip'}));link.href=href;link.download=siqFilename(pack.name);link.click();setTimeout(()=>URL.revokeObjectURL(href),10000);toast('Пак .siq готов. Загрузите его в SIGame.');return true;}catch(err){toast(err.message);return false;}finally{if(b)b.disabled=false;}}
 function showPreview(){previewStageMotion.stop();if(!activeQuestion()?.steps.length)return toast('Сначала добавьте шаг в сценарий.');previewDemo=createPreviewDemo(activeQuestion(),activeRound(),activeTheme());previewIndex=0;paintPreviewDialog();}
 function paintPreviewDialog(){
  const q=activeQuestion();if(!q)return;if(previewDemo?.questionId!==q.id)previewDemo=createPreviewDemo(q,activeRound(),activeTheme());
  previewReading();previewReading=()=>{};$('#dialog').querySelectorAll('audio,video').forEach(player=>player.pause());const wasPreview=$('#dialog').open&&$('#dialog').classList.contains('studio-preview-dialog'),frames=previewDemo.frames,frame=frames[previewIndex];if(!frame)return;
  const content=frame.board?previewBoardHTML(frame.board):frame.contentIndex!==undefined?previewContent(q,frame.contentIndex):frame.kind==='replic'?'':`<div class="demo-stage"><h3>${e(frame.scene||frame.title)}</h3></div>`;
- const playArea=`<div class="game-screen"><div class="screen-header"><span>${e(frame.title)}</span><b>${frame.board?'Игровое поле':activeRound().type==='final'?'Финал':specialLabel(q)||q.price}</b></div><div class="screen-content">${content}</div><div class="screen-brand">${frame.answerWindow?'<span id="preview-countdown" role="timer"></span>':frame.reveal?'ПРАВИЛЬНЫЙ ОТВЕТ':'СВОЯ ИГРА ✦'}</div></div>${frame.kind==='replic'?`<section class="demo-showman-replic" aria-label="Слово ведущего" aria-live="polite"><header><strong>Слово ведущего</strong><button type="button" class="icon-button" data-dismiss-showman aria-label="Скрыть слово ведущего">×</button></header><p>${e(frame.replic)||'Добавьте реплику ведущего'}</p></section>`:''}<div class="demo-players" aria-label="Игроки">${frame.players.map((p,i)=>`<article class="demo-player" data-demo-player="${i}"><div class="demo-bubble-slot" aria-live="polite"></div><span class="demo-avatar">${previewAvatar}</span><strong>${p.name}</strong><b data-demo-score>${p.hidden?'######':p.score}</b></article>`).join('')}</div>`;
+ const playArea=`<div class="game-screen"><div class="screen-header"><span>${e(frame.title)}</span><b>${frame.board?'Игровое поле':activeRound().type==='final'?'Финал':specialLabel(q)||q.price}</b></div><div class="screen-content${frame.answerWindow&&q.options?' has-options':''}">${content}${frame.answerWindow&&q.options?`<div class="demo-options">${q.options.map(o=>`<span><b>${e(o.label)}</b> ${e(o.text)}</span>`).join('')}</div>`:''}</div><div class="screen-brand">${frame.answerWindow?'<span id="preview-countdown" role="timer"></span>':frame.reveal?'ПРАВИЛЬНЫЙ ОТВЕТ':'СВОЯ ИГРА ✦'}</div></div>${frame.kind==='replic'?`<section class="demo-showman-replic" aria-label="Слово ведущего" aria-live="polite"><header><strong>Слово ведущего</strong><button type="button" class="icon-button" data-dismiss-showman aria-label="Скрыть слово ведущего">×</button></header><p>${e(frame.replic)||'Добавьте реплику ведущего'}</p></section>`:''}<div class="demo-players" aria-label="Игроки">${frame.players.map((p,i)=>`<article class="demo-player" data-demo-player="${i}"><div class="demo-bubble-slot" aria-live="polite"></div><span class="demo-avatar">${previewAvatar}</span><strong>${p.name}</strong><b data-demo-score>${p.hidden?'######':p.score}</b></article>`).join('')}</div>`;
  if(!wasPreview){
   dialog('Предпросмотр вопроса',`<div class="demo-layout"><main class="demo-play-area">${playArea}</main><aside class="demo-sidebar" aria-label="Этапы предпросмотра"><h3>Этапы</h3><ol>${frames.map((f,i)=>previewStageHTML(f,i,{board:icon('grid'),stake:icon('auction')})).join('')}</ol><div class="demo-controls">${btn('play-prev','← Назад','secondary')}${btn('play-next','Далее →','primary','data-preview-next')}${btn('preview','↻ Начать заново','secondary')}</div></aside></div>`);
   $('#dialog').classList.add('studio-preview-dialog','studio-demo-dialog');
@@ -530,6 +638,10 @@ const actions={
  'use-final-rules':()=>{if(activeRound()?.type!=='final')return;snapshot();activeQuestion().type='simple';changed();},
  'cat-settings':()=>catSettingsDialog(),
  'cat-choice':b=>selectCatChoice(b),
+ 'answer-format':b=>changeFormat(b.dataset.type==='select'),
+ 'option-mode':changeOptionMode,
+ 'add-option':()=>editOptions('add'),
+ 'remove-option':b=>editOptions('remove',Number(b.dataset.index)),
  'question-type-picker':b=>questionTypePicker(b),
  'select-all-mode':b=>{
   const q=activeQuestion(),mode=b.dataset.type;
@@ -600,14 +712,33 @@ document.addEventListener('submit',ev=>{if(panelMotion.isClosing($('#dialog'))&&
   snapshot();for(const [key,value]of values)target[key]=['price','difficulty'].includes(key)?Number(value):value.trim();
  }
  closeDialog();changed();});
-function syncQuestionState(){const q=activeQuestion();if(!q)return;const standard=$('[data-standard-answer]');if(standard)standard.textContent=q.answer||'Заполните поле «Правильный ответ» ниже';for(const st of q.steps){const card=$(`.studio-step[data-step="${st.id}"]`);if(!card)continue;card.querySelector('.studio-event-summary').textContent=stepSummary(st);if(st.type==='answer')card.querySelector('.studio-step-label').textContent=answerLabel(q,activeRound());}const bad=issues(pack,media).some(x=>x.question===q.id);const cell=$(`.studio-question-cell[data-id="${q.id}"]`);if(cell){cell.classList.toggle('complete',!bad);cell.title=cellTitle(q);}}
+function syncQuestionState(){const q=activeQuestion();if(!q)return;const standard=$('[data-standard-answer]');if(standard)standard.textContent=q.answer||answerPrompt(q);for(const st of q.steps){const card=$(`.studio-step[data-step="${st.id}"]`);if(!card)continue;card.querySelector('.studio-event-summary').textContent=stepSummary(st);if(st.type==='answer')card.querySelector('.studio-step-label').textContent=answerLabel(q,activeRound());}const bad=issues(pack,media).some(x=>x.question===q.id);const cell=$(`.studio-question-cell[data-id="${q.id}"]`);if(cell){cell.classList.toggle('complete',!bad);cell.title=cellTitle(q);}}
 
-document.addEventListener('focusin',ev=>{if(ev.target.matches('[data-field],[data-step-field],[data-theme-field],#cat-settings-form input'))focused=false;});
+document.addEventListener('change',ev=>{
+ if(ev.target.matches('[name="correct-option"]'))editOptions('choose',Number(ev.target.value));
+});
+document.addEventListener('input',ev=>{
+ const el=ev.target;if(!el.matches('[data-option],[data-option-key]'))return;
+ const q=activeQuestion(),index=Number(el.dataset.optionKey??el.dataset.option),option=q?.options?.[index];if(!option)return;
+ if(!focused){snapshot();focused=true;}
+ const rows=el.closest('.studio-options');
+ if(el.hasAttribute('data-option-key')){
+  renameOption(q,index,el.value);
+  const invalid=invalidOptionLabels(q.options);
+  for(const field of rows.querySelectorAll('[data-option-key]'))field.setAttribute('aria-invalid',String(invalid.has(Number(field.dataset.optionKey))));
+ }else{
+  option.text=el.value;
+  if(selectedOptionIndex(q)===index)q.answer=option.text;
+  syncOptionDuplicates(q.options,rows);
+ }
+ $('[data-option-error]').textContent=optionError(q);changed(false);syncQuestionState();
+});
+document.addEventListener('focusin',ev=>{if(ev.target.matches('[data-option],[data-option-key],[data-field],[data-step-field],[data-theme-field],#cat-settings-form input'))focused=false;});
 document.addEventListener('input',ev=>{const form=ev.target.closest('#cat-settings-form');if(form)saveCatSettings(form,ev.target.name);});
 document.addEventListener('input',ev=>{if(ev.target.id==='answer-entry-input')ev.target.setCustomValidity('');const el=ev.target,q=activeQuestion();if(!q||!el.matches('[data-field],[data-step-field]'))return;if(!focused){snapshot();focused=true;}if(el.dataset.field)q[el.dataset.field]=el.value;else{const s=q.steps.find(s=>s.id===el.dataset.id);s[el.dataset.stepField]=el.type==='checkbox'?el.checked:el.type==='range'?Math.max(Number(el.min)||1,Math.min(60,Math.round(Number(el.value)||1))):el.value;if(el.dataset.stepField==='caption'){if(s.caption.trim()&&s.duration===1)s.duration=2;const slider=stepWindow.querySelector('[data-step-field="duration"]');if(slider){slider.min=s.caption.trim()?'2':'1';slider.value=s.duration;}const scale=stepWindow.querySelector('.studio-duration-scale span');if(scale)scale.textContent=(s.caption.trim()?'2':'1')+' сек';}}if(['duration','caption'].includes(el.dataset.stepField)){const out=$(`.studio-duration-value[data-id="${el.dataset.id}"]`);if(out)out.textContent=`${q.steps.find(st=>st.id===el.dataset.id).duration} сек`;}changed(false);syncQuestionState();});
 document.addEventListener('change',ev=>{const el=ev.target;if(!el.matches('[name="autoMultiplier"]'))return;const input=el.closest('form').elements.priceMultiplier;const reveal=input.closest('.studio-multiplier-reveal');input.disabled=el.checked;reveal.classList.toggle('is-open',!el.checked);reveal.inert=el.checked;reveal.setAttribute('aria-hidden',String(el.checked));if(el.checked)input.value=el.dataset.autoValue;syncNumberControls(el.closest('form'));});
 document.addEventListener('change',ev=>{const el=ev.target;if(!el.matches('[data-duration-toggle]'))return;const q=activeQuestion(),st=q?.steps.find(st=>st.id===el.dataset.id);if(!st)return;snapshot();if(el.checked)st.duration=Math.max(st.type==='image'&&st.caption?.trim()?2:1,st.customDuration||10);else{st.customDuration=st.duration;st.duration=0;}focused=false;el.closest('.studio-duration').outerHTML=durationControl(st,q.steps.indexOf(st));changed(false);syncQuestionState();});
-document.addEventListener('change',ev=>{if(ev.target.matches('[data-field],[data-step-field],[data-theme-field]')){focused=false;}});
+document.addEventListener('change',ev=>{if(ev.target.matches('[data-option],[data-option-key],[data-field],[data-step-field],[data-theme-field]')){focused=false;}});
 document.addEventListener('keydown',ev=>{if((ev.metaKey||ev.ctrlKey)&&ev.key.toLowerCase()==='z'&&!ev.target.matches('input,textarea')&&!$('#dialog').open&&screen==='editor'){ev.preventDefault();actions[ev.shiftKey?'redo':'undo']();}});
 $('#dialog').addEventListener('close',()=>{if($('#dialog').open)return;previewStageMotion.stop();previewReading();disposeMediaLibrary();disposeMediaLibrary=()=>{};importMotion.stop($('#dialog'));if(!importingPack)pendingImport=null;clearSettingsAnchor();stopPreviewTimer();$('#dialog').querySelectorAll('audio,video').forEach(player=>player.pause());});
 $('#dialog').addEventListener('cancel',ev=>{ev.preventDefault();if($('#dialog').classList.contains('import-review-dialog'))pendingImport=null;closeDialog();});
@@ -686,7 +817,7 @@ async function enterEditor(){if(opening)return;opening=true;try{await loadMedia(
 function createPackForm(){setupEntryOrigin=$('[data-action="create-pack"]')?.getBoundingClientRect()||null;setupEntryScene=captureSetupHome($('.welcome-page'));if($('#dialog').open)closeDialog(true);screen='setup';render();window.scrollTo(0,0);}
 async function startPack(next,name){if(opening)return;opening=true;try{await loadMedia();if(hasDraft)snapshot();next.name=name;pack=next;for(const q of questions(pack))q.steps=ensureAnswerStep(q.steps);select(pack.rounds[0],pack.rounds[0]?.themes[0],pack.rounds[0]?.themes[0]?.questions[0]);closeDialog();screen='editor';changed();await importMotion.revealEditor($('#app'));}catch(err){toast(err.message);}finally{opening=false;}}
 async function openDemo(){if(hasDraft&&!confirm(`Открыть пример вместо черновика «${pack.name}»? Для отдельной копии сначала скачайте текущий пак. Замену можно отменить в редакторе.`))return;await startPack(initial(true),'Хороший вечер');}
-try{await storage.openDB();const draft=await storage.getDraft();hasDraft=!!draft;pack=draft||initial(false);}catch{pack=initial(false);storageOK=false;toast('Браузер не разрешил автосохранение. Скачивайте .siq для сохранения работы.');}if(storageOK)try{await storage.pruneMedia([pack]);}catch{storageOK=false;toast('Не удалось освободить место в браузере. Скачайте резервную копию пака.');}select(pack.rounds[0],pack.rounds[0]?.themes[0],pack.rounds[0]?.themes[0]?.questions[0]);render();
+try{await storage.openDB();const draft=await storage.getDraft();hasDraft=!!draft;pack=draft||initial(false);if(draft)questions(pack).forEach(orderOptionLabels);}catch{pack=initial(false);storageOK=false;toast('Браузер не разрешил автосохранение. Скачивайте .siq для сохранения работы.');}if(storageOK)try{await storage.pruneMedia([pack]);}catch{storageOK=false;toast('Не удалось освободить место в браузере. Скачайте резервную копию пака.');}select(pack.rounds[0],pack.rounds[0]?.themes[0],pack.rounds[0]?.themes[0]?.questions[0]);render();
 
 function fitText(el){
  if(!el.matches('#correct-answer,.studio-step-text'))return;

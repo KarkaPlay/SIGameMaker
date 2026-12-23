@@ -1,4 +1,5 @@
-import { copyFile, mkdir, readdir, readFile, rm } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { validateStylesheet } from './validate-styles.mjs';
@@ -40,12 +41,21 @@ try {
     throw new Error('Проверьте подключения app.js, style.css, welcome.css и editor.css в index.html');
   }
 
+  // Keep the HTML entry points in sync with cached styles and scripts on Preview.
+  let entry = html;
+  for (const match of html.matchAll(/(?:href|src)="\.\/([\w-]+\.(?:css|js))"/g)) {
+    const resource = match[1];
+    const revision = createHash('sha256').update(await readFile(join(source, resource))).digest('hex').slice(0, 12);
+    entry = entry.replace(`"./${resource}"`, `"./${resource}?v=${revision}"`);
+  }
+
   // Only this generated folder is replaced; the application source is retained.
   await rm(output, { recursive: true, force: true });
   await mkdir(output, { recursive: true });
   for (const file of files) {
     await mkdir(dirname(join(output, file)), { recursive: true });
-    await copyFile(join(source, file), join(output, file));
+    if (file === 'index.html') await writeFile(join(output, file), entry);
+    else await copyFile(join(source, file), join(output, file));
   }
 
   console.log(`Готово: ${output}`);

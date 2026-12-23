@@ -4,6 +4,7 @@ import {questionType,catSettings,kinds,stepKind,stepSummary,answerLabel} from '.
 // Each stage has a deterministic local animation, with snapshots for back/restart.
 export function createPreviewDemo(q,round,theme){
  const type=round.type==='final'?'stakeAll':questionType(q),nominal=Math.max(0,Number(q.price)||0),base=Math.max(1000,nominal*10),right=q.answer.trim()||'Ответ не указан';
+ const wrong=q.options?.find(o=>o.label!==q.correctOption)?.text||'Другой ответ';
  const race=type==='forAll'&&q.completionMode==='firstCorrect';
  const collectAll=type==='stakeAll'||(type==='forAll'&&!race);
  let players=Array.from({length:3},(_,i)=>({name:`Игрок ${i+1}`,score:base+i*500,hidden:false})),price=nominal,recipient=1;
@@ -13,7 +14,7 @@ export function createPreviewDemo(q,round,theme){
  const popup=(frame,player,text,duration=1100,extra={})=>frame.events.push({duration,popup:{player,text},players:snapshot(),...extra});
  const clear=frame=>frame.events.push({duration:250,exit:true,players:snapshot()});
  const judge=(frame,i,correct,amount)=>{
-  popup(frame,i,correct?right:'Другой ответ',1200);
+  popup(frame,i,correct?right:wrong,1200);
   players[i].score+=correct?amount:type==='noRisk'?0:-amount;players[i].hidden=false;
   popup(frame,i,correct?'Верно':'Неверно',1000,{popup:{player:i,text:correct?'Верно':'Неверно',verdict:correct?'correct':'wrong',delta:(correct?'+':'−')+amount}});clear(frame);
  };
@@ -28,7 +29,7 @@ export function createPreviewDemo(q,round,theme){
   add('Тема кота',{kind:'bagcat',scene:cat.theme||theme.name});const cost=add(p.maximum!==0&&p.minimum===p.maximum?'Стоимость кота':'Выбор стоимости',{kind:'bagcat',scene:cat.theme||theme.name});
   popup(cost,recipient,p.maximum!==0&&p.minimum===p.maximum?`Стоимость ${price}`:`Выбираю ${price}`);clear(cost);
  }else if(type==='forAll'){
-  add('Отвечают все',{scene:race?'Кто первым ответит верно?':'Каждый пишет свой ответ. Ставок нет.',summary:'Отвечают все',symbol:'✎'});
+  add('Отвечают все',{scene:race?'Кто первым ответит верно?':q.options?'Каждый выбирает свой ответ':'Каждый пишет свой ответ. Ставок нет.',summary:'Отвечают все',symbol:'✎'});
  }else if(type==='noRisk'){
   price=nominal*2;recipient=0;add('Без риска',{scene:`Верный ответ: +${price}. Ошибка: без потери очков.`,summary:'Отвечает выбравший вопрос',symbol:'♡'});
  }else if(type==='stake'){
@@ -41,7 +42,7 @@ export function createPreviewDemo(q,round,theme){
  const marker=q.steps.findIndex(st=>st.type==='answer'),split=marker<0?q.steps.length:marker,lastVisual=q.steps.slice(0,split).findLastIndex(st=>['text','image'].includes(st.type)&&(!st.placement||st.placement==='screen'));
  const contentFrame=(i,extra={})=>{const st=q.steps[i],kind=stepKind(st),replic=kind==='replic',previous=q.steps.slice(0,i).findLastIndex(s=>['text','image'].includes(s.type)&&(!s.placement||s.placement==='screen'));return add(kinds[kind][0],{kind,summary:stepSummary(st),contentIndex:replic?(previous>=0?previous:undefined):i,step:st,...(replic?{replic:st.value}:{}),...extra});};
  for(let i=0;i<split;i++)contentFrame(i);
- const duration=q.steps[marker]?.duration||10,answer=add(answerLabel(q,round),{kind:'answer',summary:stepSummary(q.steps[marker]||{type:'answer',duration:0}),answerWindow:true,step:q.steps[marker]||{type:'answer',duration:0},contentIndex:lastVisual>=0?lastVisual:undefined,scene:'Время ответа',clockSeconds:duration});
+ const duration=q.steps[marker]?.duration||10,answer=add(q.options?'Выбор из вариантов':answerLabel(q,round),{kind:'answer',summary:stepSummary(q.steps[marker]||{type:'answer',duration:0}),answerWindow:true,step:q.steps[marker]||{type:'answer',duration:0},contentIndex:lastVisual>=0?lastVisual:undefined,scene:q.options?'Выберите ответ':'Время ответа',clockSeconds:duration});
  const think=fraction=>answer.events.push({duration:duration*1000*fraction,clock:true,players:snapshot()});
  if(type==='simple'){
   think(.3);judge(answer,0,false,price);think(.3);judge(answer,1,true,price);

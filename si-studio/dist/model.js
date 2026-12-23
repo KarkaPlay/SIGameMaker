@@ -6,7 +6,7 @@ export const questionTypes={simple:'Обычный вопрос',forAll:'Отв�
 export const questionType=q=>q.type===undefined?'simple':q.type;
 export const isAuction=q=>['stake','stakeAll'].includes(questionType(q));
 export const auctionLabel=q=>questionType(q)==='stakeAll'?'Скрытые ставки':'Аукцион';
-export const answerLabel=(q,r)=>r?.type==='final'?'Финалисты отвечают':['stakeAll','forAll'].includes(questionType(q))?'Все игроки отвечают письменно':questionType(q)==='stake'?'Победитель аукциона отвечает':questionType(q)==='bagcat'?'Получатель кота отвечает':questionType(q)==='noRisk'?'Выбравший вопрос отвечает':'Игроки отвечают';
+export const answerLabel=(q,r)=>r?.type==='final'?'Финалисты отвечают':['stakeAll','forAll'].includes(questionType(q))?(q.options?'Все игроки выбирают вариант':'Все игроки отвечают письменно'):questionType(q)==='stake'?'Победитель аукциона отвечает':questionType(q)==='bagcat'?'Получатель кота отвечает':questionType(q)==='noRisk'?'Выбравший вопрос отвечает':'Игроки отвечают';
 export const catSettings=q=>q.cat??{theme:'',selectionMode:'exceptCurrent',price:{minimum:0,maximum:0,step:0}};
 export function catSettingsError(cat){
  if(!cat||typeof cat.theme!=='string'||!['any','exceptCurrent'].includes(cat.selectionMode))return 'Проверьте тему и правило передачи кота';
@@ -46,7 +46,115 @@ export function initial(demo=true){const p={id:uid(),name:demo?'Хороший �
 ['Наука рядом',[['Какая планета известна как Красная планета?','Марс'],['Какой химический символ у золота?','Au'],['Сколько костей обычно у взрослого человека?','206'],['В каких единицах измеряют электрическое сопротивление?','Ом'],['Кто открыл пенициллин?','Александр Флеминг']]],
 ['Слова и смыслы',[['Как называется слово, которое читается одинаково в обоих направлениях?','Палиндром'],['Кто написал «Маленького принца»?','Антуан де Сент-Экзюпери'],['Как называют слова с противоположными значениями?','Антонимы'],['Какой язык дал нам слово «алгоритм»?','Арабский'],['Как называется наука о происхождении слов?','Этимология']]],
 ['Звучит знакомо',[['Сколько струн у стандартной гитары?','Шесть'],['Какой инструмент называют королём инструментов?','Орган'],['Кто написал «Времена года» в 1723 году?','Антонио Вивальди'],['Как называется музыкальный коллектив из четырёх исполнителей?','Квартет'],['Какой композитор написал «Лунную сонату»?','Людвиг ван Бетховен']]]];p.rounds[0].themes=samples.map(([name,qs])=>({id:uid(),name,questions:qs.map(([t,a],i)=>question((i+1)*100,t,a))}));return p;}
+// Generated labels follow row positions, including AA, AB, ... after Z.
+export function optionLabel(index){
+ let label='';
+ for(let n=index+1;n>0;n=Math.floor((n-1)/26))label=String.fromCharCode(65+(n-1)%26)+label;
+ return label;
+}
+
+export function optionMode(q){
+ if(q.labelMode)return q.labelMode;
+ const list=q.options||q.savedOptions;
+ if(list.every((o,i)=>o.label===String(i+1)))return 'numbers';
+ return list.every((o,i)=>o.label===optionLabel(i))?'letters':'custom';
+}
+
+// During a rename even the correct key may temporarily be blank or duplicated.
+export function selectedOptionIndex(q){
+ const list=q.options||q.savedOptions;
+ return q.editingCorrectIndex??list.findIndex(o=>o.label===q.correctOption);
+}
+export function selectOption(q,index){
+ const choice=q.options[index];
+ q.correctOption=choice?.label??null;
+ q.answer=choice?.text??'';
+ if(choice&&q.options.some((o,i)=>i!==index&&o.label===choice.label))q.editingCorrectIndex=index;
+ else delete q.editingCorrectIndex;
+}
+export function renameOption(q,index,value){
+ const selected=selectedOptionIndex(q);
+ q.options[index].label=value.replace(/\t/g,' ').trim();
+ selectOption(q,selected);
+}
+export function setOptionMode(q,mode){
+ const previous=optionMode(q),index=selectedOptionIndex(q);
+ if(mode===previous)return;
+ q.options.forEach((o,i)=>{
+  if(previous==='custom')o.customLabel=o.label;
+  if(mode==='custom'){
+   o.label=o.customLabel??o.label;
+   delete o.customLabel;
+  }else o.label=mode==='numbers'?String(i+1):optionLabel(i);
+ });
+ q.labelMode=mode;
+ selectOption(q,index);
+}
+
+export function orderOptionLabels(q){
+ const list=q.options||q.savedOptions;
+ if(!list?.length)return;
+ // Only migrate legacy drafts, where generated keys could be out of order.
+ if(!q.labelMode){
+  const generated=new Set(Array.from({length:Math.max(26,list.length+1)},(_,i)=>optionLabel(i)));
+  const legacy=list.every(({label})=>generated.has(label)||(list.length>26&&/^\d+$/.test(label)&&+label>26&&+label<=list.length));
+  q.labelMode=legacy?'letters':optionMode(q);
+ }
+ if(q.labelMode==='custom')return;
+ const index=selectedOptionIndex(q);
+ list.forEach((o,i)=>{o.label=q.labelMode==='numbers'?String(i+1):optionLabel(i);});
+ q.correctOption=list[index]?.label??null;
+}
+
+export function invalidOptionLabels(options){
+ const labels=options.map(o=>o.label.trim());
+ return new Set(labels.flatMap((l,i)=>!l||/[\r\n\t]/.test(options[i].label)||labels.indexOf(l)!==labels.lastIndexOf(l)?[i]:[]));
+}
+
+export function duplicateOptionIndices(options){
+ const first=new Map(),duplicates=new Set();
+ options.forEach(({text},i)=>{
+  const key=text.trim().normalize().toLowerCase();
+  if(!key)return;
+  if(first.has(key)){
+   duplicates.add(first.get(key));
+   duplicates.add(i);
+  }else first.set(key,i);
+ });
+ return duplicates;
+}
+
 // The status, checklist and export validation share these question-level requirements.
+export function optionError(q){
+ if(!q.options)return '';
+ if(q.options.length<2)return 'Нужно хотя бы два варианта ответа';
+ if(q.options.some(o=>!o.text.trim()))return 'Заполните или удалите пустые варианты';
+ if(duplicateOptionIndices(q.options).size)return 'Варианты ответа должны различаться';
+ if(invalidOptionLabels(q.options).size)return 'Заполните метки и уберите повторы';
+ if(!q.options.some(o=>o.label===q.correctOption&&o.text===q.answer))return 'Отметьте один правильный вариант';
+ return '';
+}
+
+export function setChoiceMode(q,enabled){
+ if(Boolean(q.options)===enabled)return;
+ if(enabled){
+  q.freeAnswer=q.answer;
+  if(q.savedOptions){
+   q.options=q.savedOptions;
+   delete q.savedOptions;
+   q.answer=q.options[selectedOptionIndex(q)]?.text||'';
+  }else{
+   q.options=Array.from({length:4},(_,i)=>({label:optionLabel(i),text:i?'':q.answer}));
+   q.correctOption='A';
+  }
+ }else{
+  q.savedOptions=q.options;
+  delete q.options;
+  q.answer=q.freeAnswer||q.answer;
+  delete q.freeAnswer;
+ }
+}
+
 export function questionReadiness(q,r,media=new Map()){
  const split=q.steps.findIndex(s=>s.type==='answer'),answers=q.steps.filter(s=>s.type==='answer').length;
  const check=(id,label,errors=[])=>({id,label,passed:errors.length===0,errors});
@@ -61,11 +169,12 @@ export function questionReadiness(q,r,media=new Map()){
  if(!Object.hasOwn(questionTypes,questionType(q)))typeErrors.push({message:'неподдерживаемый тип вопроса',detail:'Выберите поддерживаемый тип вопроса'});
  if(r.type==='final'&&questionType(q)!=='simple')typeErrors.push({message:'для финала нужен вопрос со скрытыми ставками, без аукциона и кота',detail:'В финале используются скрытые ставки всех игроков'});
  if(questionType(q)==='bagcat'){const error=catSettingsError(catSettings(q));if(error)typeErrors.push({message:error,detail:error});}
+ const optionProblem=optionError(q);
  const answerErrors=answers===0?[{message:'нет шага «Игроки отвечают»',detail:'Добавьте событие ответа игроков'}]:answers>1?[{message:'повторные попытки с подсказками пока не поддерживаются: SIGame раскрывает ответ после первого таймера',detail:'Оставьте одно событие ответа игроков'}]:[];
  return [
   check('content','Есть содержимое вопроса до ответа игроков',q.steps.slice(0,split<0?undefined:split).some(s=>s.type==='text'?s.value.trim():s.mediaId)?[]:[{message:'нет содержимого вопроса',detail:'Добавьте текст или медиа перед ответом игроков'}]),
   check('answer-event','Добавлено одно событие ответа игроков',answerErrors),
-  check('answer','Указан правильный ответ',q.answer.trim()?[]:[{message:'нет правильного ответа',detail:'Заполните поле «Правильный ответ»'}]),
+  check('answer','Указан правильный ответ',optionProblem?[{message:optionProblem,detail:optionProblem}]:q.answer.trim()?[]:[{message:'нет правильного ответа',detail:'Заполните поле «Правильный ответ»'}]),
   check('events','Все события заполнены, файлы загружены',eventErrors),
   check('reveal','Настроено раскрытие ответа',customRevealError(q)?[{message:customRevealError(q),detail:customRevealError(q)}]:[]),
   check('type','Выбран подходящий тип вопроса',typeErrors),

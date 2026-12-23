@@ -11,6 +11,8 @@ export function createRevealMotion({reduceMotion=()=>matchMedia('(prefers-reduce
   if(outgoing){
    outgoing.inert=true;outgoing.setAttribute('aria-hidden','true');
    for(const node of [outgoing,...outgoing.querySelectorAll('[id]')])node.removeAttribute('id');
+   // A cloned checked radio must not deselect a live radio in the same group.
+   for(const field of outgoing.querySelectorAll('[name]'))field.removeAttribute('name');
    Object.assign(outgoing.style,{position:'absolute',inset:'0 0 auto',width:'100%',pointerEvents:'none'});
   }
   update();

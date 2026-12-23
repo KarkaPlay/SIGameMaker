@@ -1,7 +1,7 @@
 import {revealMode,expandCaptions,captionRecords,restoreCaptions} from './scenario.js';
 import {pricingMetadata,restorePricing} from './pricing.js';
 import {zipSync,unzipSync,strToU8,strFromU8} from './vendor/fflate.js';
-import {uid,step,question,questionTypes,questionType,customRevealError,finalRoundError,interludeRoundError,catSettings,catSettingsError,validQuestionPrice,roundOrderError} from './model.js';
+import {optionMode,optionError,uid,step,question,questionTypes,questionType,customRevealError,finalRoundError,interludeRoundError,catSettings,catSettingsError,validQuestionPrice,roundOrderError} from './model.js';
 const ns='https://github.com/VladimirKhil/SI/blob/master/assets/siq_5.xsd';
 export const escapeXML=v=>String(v??'').replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&apos;'}[c])).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,'');
 const tag=(n,v)=>`<${n}>${escapeXML(v)}</${n}>`;
@@ -9,6 +9,32 @@ const folder={image:'Images',audio:'Audio',video:'Video'};
 const filename=s=>`${s.mediaId}.${(s.filename?.split('.').pop()||'bin').replace(/[^a-zA-Z0-9]/g,'')||'bin'}`;
 const duration=n=>[Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(v=>String(v).padStart(2,'0')).join(':');
 function item(s){return `<item type="${s.type}"${s.mediaId?' isRef="True"':''}${s.placement?` placement="${escapeXML(s.placement)}"`:''}${s.duration?` duration="${duration(s.duration)}"`:''} waitForFinish="${s.wait===false?'False':'True'}">${escapeXML(s.mediaId?filename(s):s.value)}</item>`;}
+function optionParams(q){
+ if(!q.options)return '';
+ const error=optionError(q);if(error)throw Error(error);
+ const options=q.options.map(o=>`<param name="${escapeXML(o.label)}" type="content">${item({type:'text',value:o.text})}</param>`);
+ return `<param name="answerType">select</param><param name="answerOptions" type="group">${options.join('')}</param>`;
+}
+function readOptions(q,params,answers,readItem){
+ const kind=params.find(p=>p.getAttribute('name')==='answerType'),group=params.find(p=>p.getAttribute('name')==='answerOptions');
+ const isRef=p=>!['false','0',''].includes((p.getAttribute('isRef')||'').toLowerCase());
+ if(kind&&(kind.children.length||isRef(kind)||!['simple',''].includes(kind.getAttribute('type')||'')))throw Error('Некорректный параметр answerType.');
+ if(!group&&(!kind||txt(kind)==='text'))return;
+ if(txt(kind)!=='select'||group?.getAttribute('type')!=='group'||isRef(group))throw Error('Для выбора нужны answerType=select и группа answerOptions.');
+ const options=Array.from(group.children,entry=>{
+  if(entry.localName!=='param'||entry.getAttribute('type')!=='content'||isRef(entry)||entry.children.length!==1||entry.children[0].localName!=='item')throw Error('В каждом варианте нужен один текстовый элемент.');
+  const el=entry.children[0];
+  if(isRef(el)||el.children.length||(el.getAttribute('type')||'text')!=='text')throw Error('Поддерживаются только текстовые варианты ответа.');
+  const st=readItem(el);
+  if(st.duration||st.wait===false||st.placement&&st.placement!=='screen')throw Error('У варианта ответа нестандартные параметры показа.');
+  return {label:entry.getAttribute('name')||'',text:st.value};
+ });
+ if(answers.length!==1||q.wrong)throw Error('Для выбора нужен один правильный вариант без дополнительных списков ответов.');
+ const correctOption=answers[0],answer=options.find(o=>o.label===correctOption)?.text||'';
+ const error=optionError({options,correctOption,answer});if(error)throw Error(error);
+ Object.assign(q,{options,correctOption,answer});
+ q.labelMode=optionMode(q);
+}
 function catParams(q){if(questionType(q)!=='bagcat')return '';const cat=catSettings(q),error=catSettingsError(cat);if(error)throw Error(error);const p=cat.price;return `<param name="theme">${escapeXML(cat.theme)}</param><param name="selectionMode">${cat.selectionMode}</param><param name="price" type="numberSet"><numberSet minimum="${p.minimum}" maximum="${p.maximum}" step="${p.step}"/></param>`;}
 function infoXML(info){if(!info)return '';return `<info>${['authors','sources'].map(key=>info[key]?`<${key}>${info[key].map(value=>tag(key==='authors'?'author':'source',value)).join('')}</${key}>`:'').join('')}${['comments','showmanComments','extension'].filter(key=>Object.hasOwn(info,key)).map(key=>tag(key,info[key])).join('')}</info>`;}
 function questionInfoXML(q){
@@ -17,8 +43,16 @@ function questionInfoXML(q){
  if(!q.info||Object.hasOwn(info,'showmanComments')||q.comment!==(info.comments||''))info.showmanComments=q.comment;
  return infoXML(info);
 }
-export function contentXML(p){const orderError=roundOrderError(p.rounds);if(orderError)throw Error(orderError);for(const r of p.rounds)for(const t of r.themes)for(const q of t.questions)if(r.type!=='final'&&!validQuestionPrice(q.price))throw Error('Укажите целую стоимость от 0 до 2147483647.');for(const r of p.rounds){const error=interludeRoundError(r);if(error)throw Error(error);}for(const r of p.rounds)if(r.type==='final'){const error=finalRoundError(r);if(error)throw Error(error);}return `<?xml version="1.0" encoding="utf-8"?><package xmlns="${ns}" name="${escapeXML(p.name)}" version="5" id="${escapeXML(p.id)}" date="${new Date().toLocaleDateString('ru-RU',{timeZone:'Asia/Yerevan'})}" difficulty="${p.difficulty}" language="${escapeXML(p.language)}" generator="SIGameMaker"><info><authors>${p.author?tag('author',p.author):''}</authors>${tag('comments',p.description)}</info><rounds>${p.rounds.map(r=>`<round name="${escapeXML(r.name)}" type="${r.type==='interlude'?'standard':r.type}">${infoXML(r.info)}<themes>${r.themes.map(t=>`<theme name="${escapeXML(t.name)}">${infoXML(t.info)}<questions>${t.questions.map(q=>{const type=questionType(q);const revealError=customRevealError(q);if(revealError)throw Error(revealError);if(!Object.hasOwn(questionTypes,type))throw Error('Неподдерживаемый тип вопроса: '+type);if(q.steps.filter(s=>s.type==='answer').length>1)throw Error('Повторные попытки с подсказками пока не поддерживаются: SIGame раскрывает ответ после первого таймера');const marker=q.steps.findIndex(s=>s.type==='answer');const before=q.steps.slice(0,marker<0?undefined:marker).filter(s=>s.type!=='answer');const after=marker<0?[]:q.steps.slice(marker+1).filter(s=>s.type!=='answer');return `<question price="${r.type==='final'?0:q.price}"${r.type==='final'?'':` type="${type==='bagcat'?(catSettings(q).showBeforeTransfer?'secretPublicPrice':'secret'):type}"`}>${questionInfoXML(q)}<params>${catParams(q)}${type==='forAll'&&q.completionMode==='firstCorrect'?'<param name="completionMode">firstCorrect</param>':''}<param name="question" type="content">${expandCaptions(before).map(item).join('')}</param>${q.steps.find(s=>s.type==='answer')?.duration?`<param name="answerDuration">${q.steps.find(s=>s.type==='answer').duration}</param>`:''}${revealMode(q)==='custom'?`<param name="answer" type="content">${expandCaptions(after).map(item).join('')}</param>`:''}</params><right>${[q.answer,...q.alternatives.split('\n')].filter(a=>a.trim()).map(a=>tag('answer',a.trim())).join('')}</right>${q.wrong?`<wrong>${q.wrong.split('\n').filter(a=>a.trim()).map(a=>tag('answer',a.trim())).join('')}</wrong>`:''}</question>`;}).join('')}</questions></theme>`).join('')}</themes></round>`).join('')}</rounds></package>`;}
+export function contentXML(p){const orderError=roundOrderError(p.rounds);if(orderError)throw Error(orderError);for(const r of p.rounds)for(const t of r.themes)for(const q of t.questions)if(r.type!=='final'&&!validQuestionPrice(q.price))throw Error('Укажите целую стоимость от 0 до 2147483647.');for(const r of p.rounds){const error=interludeRoundError(r);if(error)throw Error(error);}for(const r of p.rounds)if(r.type==='final'){const error=finalRoundError(r);if(error)throw Error(error);}return `<?xml version="1.0" encoding="utf-8"?><package xmlns="${ns}" name="${escapeXML(p.name)}" version="5" id="${escapeXML(p.id)}" date="${new Date().toLocaleDateString('ru-RU',{timeZone:'Asia/Yerevan'})}" difficulty="${p.difficulty}" language="${escapeXML(p.language)}" generator="SIGameMaker"><info><authors>${p.author?tag('author',p.author):''}</authors>${tag('comments',p.description)}</info><rounds>${p.rounds.map(r=>`<round name="${escapeXML(r.name)}" type="${r.type==='interlude'?'standard':r.type}">${infoXML(r.info)}<themes>${r.themes.map(t=>`<theme name="${escapeXML(t.name)}">${infoXML(t.info)}<questions>${t.questions.map(q=>{const type=questionType(q);const revealError=customRevealError(q);if(revealError)throw Error(revealError);if(!Object.hasOwn(questionTypes,type))throw Error('Неподдерживаемый тип вопроса: '+type);if(q.steps.filter(s=>s.type==='answer').length>1)throw Error('Повторные попытки с подсказками пока не поддерживаются: SIGame раскрывает ответ после первого таймера');const marker=q.steps.findIndex(s=>s.type==='answer');const before=q.steps.slice(0,marker<0?undefined:marker).filter(s=>s.type!=='answer');const after=marker<0?[]:q.steps.slice(marker+1).filter(s=>s.type!=='answer');return `<question price="${r.type==='final'?0:q.price}"${r.type==='final'?'':` type="${type==='bagcat'?(catSettings(q).showBeforeTransfer?'secretPublicPrice':'secret'):type}"`}>${questionInfoXML(q)}<params>${catParams(q)}${optionParams(q)}${type==='forAll'&&q.completionMode==='firstCorrect'?'<param name="completionMode">firstCorrect</param>':''}<param name="question" type="content">${expandCaptions(before).map(item).join('')}</param>${q.steps.find(s=>s.type==='answer')?.duration?`<param name="answerDuration">${q.steps.find(s=>s.type==='answer').duration}</param>`:''}${revealMode(q)==='custom'?`<param name="answer" type="content">${expandCaptions(after).map(item).join('')}</param>`:''}</params><right>${q.options?tag('answer',q.correctOption):[q.answer,...q.alternatives.split('\n')].filter(a=>a.trim()).map(a=>tag('answer',a.trim())).join('')}</right>${!q.options&&q.wrong?`<wrong>${q.wrong.split('\n').filter(a=>a.trim()).map(a=>tag('answer',a.trim())).join('')}</wrong>`:''}</question>`;}).join('')}</questions></theme>`).join('')}</themes></round>`).join('')}</rounds></package>`;}
 const archiveLimit=250*1024*1024,xmlLimit=16*1024*1024;
+// Some browsers append duplicate counters after unfamiliar extensions.
+export function siqFilename(name,now=new Date()){
+ const base=name.replace(/[\\/:*?"<>|\x00-\x1f]/g,'_').trim().replace(/(?:\.siq(?:-\d+)?)+$/i,'').trim()||'pack';
+ const two=n=>String(n).padStart(2,'0');
+ const day=[now.getFullYear(),two(now.getMonth()+1),two(now.getDate())].join('-');
+ const time=[now.getHours(),now.getMinutes(),now.getSeconds()].map(two).join('-');
+ return `${base} (${day} ${time}-${String(now.getMilliseconds()).padStart(3,'0')}).siq`;
+}
 export async function exportSIQ(p,media){
  const files={'content.xml':strToU8(contentXML(p))};
  const captions=p.rounds.flatMap(r=>r.themes.flatMap(t=>t.questions)).map(captionRecords);
@@ -163,14 +197,14 @@ export function importSIQ(bytes,decisions={}){
     const questionInfo=readInfo(qe,location,'вопроса'),answers=children(child(qe,'right'),'answer').map(txt);
     const q={id:uid(),type,price:Number(qe.getAttribute('price'))||0,answer:answers[0]||'',alternatives:answers.slice(1).join('\n'),wrong:children(child(qe,'wrong'),'answer').map(txt).join('\n'),comment:questionInfo?.showmanComments??questionInfo?.comments??'',source:(questionInfo?.sources||[]).join('\n'),...(questionInfo?{info:questionInfo}:{}),steps:[]};
     const params=children(child(qe,'params'),'param'),seen=new Set();
-    for(const param of params){const name=param.getAttribute('name');if(seen.has(name))report(location,`Параметр «${name}» задан несколько раз.`,'duplicate-param');seen.add(name);if(!['question','answer','answerDuration',...(type==='forAll'?['completionMode','answerType']:[]),...(type==='bagcat'?['theme','price','selectionMode']:[])].includes(name))report(location,`Параметр вопроса «${name||'без имени'}» (тип «${param.getAttribute('type')||'simple'}») пока не поддерживается.`,'question-param');}
+    for(const param of params){const name=param.getAttribute('name');if(seen.has(name))report(location,`Параметр «${name}» задан несколько раз.`,'duplicate-param');seen.add(name);if(!['question','answer','answerDuration',...(version===5?['answerType','answerOptions']:[]),...(type==='forAll'?['completionMode']:[]),...(type==='bagcat'?['theme','price','selectionMode']:[])].includes(name))report(location,`Параметр вопроса «${name||'без имени'}» (тип «${param.getAttribute('type')||'simple'}») пока не поддерживается.`,'question-param');}
+    if(version===5)attempt(location,()=>readOptions(q,params,answers,readItem));
     if(type==='forAll'){
-     for(const [name,expected] of [['completionMode','firstCorrect'],['answerType','text']]){
-      const param=params.find(el=>el.getAttribute('name')===name);
-      if(!param)continue;
+     const name='completionMode',expected='firstCorrect',param=params.find(el=>el.getAttribute('name')===name);
+     if(param){
       if(param.children.length||!['simple',null,''].includes(param.getAttribute('type'))||!['false',null,''].includes(param.getAttribute('isRef'))||txt(param)!==expected)
        report(location,`Неподдерживаемый параметр «${name}» для вопроса «Отвечают все»: «${txt(param)}».`,'question-param');
-      else if(name==='completionMode')q.completionMode=expected;
+      else q.completionMode=expected;
      }
     }
     if(type==='bagcat'){q.cat=attempt(location,()=>readCatParams(params));if(q.cat&&qt==='secretPublicPrice')q.cat.showBeforeTransfer=true;}
