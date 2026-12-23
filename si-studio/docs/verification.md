@@ -1,5 +1,11 @@
 # Проверки SI Studio
 
+## Обратная связь на главной — 23.12.2026
+
+- В нижней части стартового экрана добавлена ссылка «Есть предложения?» с иконкой письма. Она использует `mailto:` с согласованным адресом, готовой темой и текстом; отправка остаётся за пользователем.
+- Тест проверяет ссылку в меню с черновиком и без него, при доступном и недоступном автосохранении, декодирование темы и текста и отсутствие изменения либо передачи данных пака. Полный набор из 315 тестов прошёл; синтаксис JS и проверка CSS прошли.
+- Визуальная проверка 1280×720 и 1440×900 не выполнена: тестовый браузер завершился при запуске. Запуск почтового приложения не проверялся. Сборка и публикация не выполнялись.
+
 ## Указание точки — 23.12.2026
 
 - Сверены [выбор последнего изображения в SIQuester](https://github.com/VladimirKhil/SI/blob/master/src/SIQuester/SIQuester.ViewModel/PointAnswerViewModel.cs), [разбор параметров в QuestionEngine](https://github.com/VladimirKhil/SI/blob/master/src/Common/SIEngine.Core/QuestionEngine.cs), [проверка координат в AnswerChecker](https://github.com/VladimirKhil/SI/blob/master/src/SICore/SICore/Clients/Other/AI/AnswerChecker.cs) и [нижний порог 0,02 в GameController](https://github.com/VladimirKhil/SI/blob/master/src/SICore/SICore/Clients/Game/GameController.cs). В [сценариях SIGame](https://github.com/VladimirKhil/SI/blob/master/src/Common/SIPackages/ScriptsLibrary.cs) формат ответа задаётся независимо от правил. В редакторе это четвёртый формат ответа, в архиве — параметр `answerType=point`.

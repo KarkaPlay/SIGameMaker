@@ -1,5 +1,6 @@
 const escape=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const paths={plus:'<path d="M12 5v14M5 12h14"/>',folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10H3z"/><path d="M12 16v-5m-2 2 2-2 2 2"/>',merge:'<rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="3" width="6" height="6" rx="1"/><path d="M6 12v3h12v-3M12 15v6m-3-3 3 3 3-3"/>',arrow:'<path d="M5 12h14m-6-6 6 6-6 6"/>',diagonal:'<path d="M7 17 17 7M7 7h10v10"/>',storage:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 14h18m-4 2h1"/>'};
+const feedbackMailto='mailto:c1e2r3g@gmail.com?subject='+encodeURIComponent('Предложение по SIGameMaker')+'&body='+encodeURIComponent('Здравствуйте!\r\n\r\nХочу предложить улучшение для SIGameMaker:\r\n\r\n');
+const paths={mail:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/>',plus:'<path d="M12 5v14M5 12h14"/>',folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10H3z"/><path d="M12 16v-5m-2 2 2-2 2 2"/>',merge:'<rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="3" width="6" height="6" rx="1"/><path d="M6 12v3h12v-3M12 15v6m-3-3 3 3 3-3"/>',arrow:'<path d="M5 12h14m-6-6 6 6-6 6"/>',diagonal:'<path d="M7 17 17 7M7 7h10v10"/>',storage:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 14h18m-4 2h1"/>'};
 const icon=type=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[type]}</svg>`;
 const plural=(n,one,few,many)=>n%10===1&&n%100!==11?one:n%10>=2&&n%10<=4&&(n%100<12||n%100>14)?few:many;
 
@@ -21,7 +22,7 @@ export function welcomeHTML(pack,hasDraft,storageOK){
   </div>
   <div class="welcome-explore"><span>Впервые здесь?</span><button data-action="open-demo">Посмотреть пример <span>↗</span></button><i>·</i><button data-action="help">Как это работает</button><i>·</i><a href="./about/">О редакторе</a><a class="welcome-support" href="https://boosty.to/karkaplay" target="_blank" rel="noopener noreferrer"><span aria-hidden="true">♥</span> Поддержать проект <span class="welcome-support-arrow" aria-hidden="true">↗</span></a></div>
  </main>
- <footer class="welcome-footer"><span class="welcome-privacy">${icon('storage')}${storageOK?'Без регистрации. Черновик сохраняется в этом браузере.':'Автосохранение недоступно. Скачивайте .siq, чтобы сохранить работу.'}</span><span>Сделано для «Своей игры»</span></footer></div>`;
+ <footer class="welcome-footer"><span class="welcome-privacy">${icon('storage')}${storageOK?'Без регистрации. Черновик сохраняется в этом браузере.':'Автосохранение недоступно. Скачивайте .siq, чтобы сохранить работу.'}</span><a class="welcome-feedback" href="${escape(feedbackMailto)}" title="Открыть письмо в почтовом приложении">${icon('mail')} Есть предложения?</a><span>Сделано для «Своей игры»</span></footer></div>`;
 }
 
 // Accept file drops across the home screen, including its buttons and empty space.
