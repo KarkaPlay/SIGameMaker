@@ -9,7 +9,8 @@ import {createAnswerListMotion} from './answer-list-motion.js';
 import {createPanelMotion} from './panel-motion.js';
 import {roundMultiplier,newRoundTheme,newQuestionPrice,newRound,validMultiplier,interludePrice,roundSettingsError,applyRoundSettings,resizedThemeQuestions} from './pricing.js';
 import {scenarioParts,insertScenarioStep,ensureAnswerStep,removeScenarioStep,revealMode,setRevealMode,canReorderScenario} from './scenario.js';
-import {answerFormat,setAnswerFormat,numericAnswerError,numericAnswerRange,isAnswerInteger,renameOption,optionMode,selectedOptionIndex,selectOption,setOptionMode,invalidOptionLabels,duplicateOptionIndices,orderOptionLabels,optionError,uid,kinds,stepKind,step,stepSummary,question,initial,questions,issues,answerEntries,updateAnswerEntries,questionChecklist,questionTypes,questionType,isAuction,auctionLabel,answerLabel,canAddQuestion,catSettings,catSettingsError} from './model.js';
+import {pointImage,pointRadius,pointAnswerError,pointAt,pointMarker} from './point.js';
+import {answerFormat,setAnswerFormat,restoreQuestionDraft,numericAnswerError,numericAnswerRange,isAnswerInteger,renameOption,optionMode,selectedOptionIndex,selectOption,setOptionMode,invalidOptionLabels,duplicateOptionIndices,orderOptionLabels,optionError,uid,kinds,stepKind,step,stepSummary,question,initial,questions,issues,answerEntries,updateAnswerEntries,questionChecklist,questionTypes,questionType,isAuction,auctionLabel,answerLabel,canAddQuestion,catSettings,catSettingsError} from './model.js';
 import {exportSIQ,siqFilename} from './siq.js';
 import {importReportHTML,importReadyHTML} from './import-report.js';
 import {createImportReview} from './import-review.js';
@@ -72,12 +73,63 @@ function saveFinalThemeName(input){
  }
  changed(false);syncQuestionState();
 }
+function pointSummary(q){
+ return pointAnswerError(q)||'Точка на изображении';
+}
+function pointAnswerHTML(q){
+ const image=pointImage(q),src=image&&url(image.mediaId),radius=pointRadius(q);
+ const percent=Number((radius*100).toFixed(4));
+ const instruction=!image?'Добавьте изображение последним шагом перед ответом игроков.':!src?'Выберите файл для последнего изображения.':'Нажмите на изображение, чтобы отметить правильную точку. Зелёная область показывает, какие ответы засчитает игра.';
+ const action=!image?btn('add-step','Добавить изображение','secondary','data-type="image" data-section="before"'):btn('edit-step','Выбрать изображение','secondary',`data-id="${image.id}"`);
+ return `<div class="studio-answer-heading"><div class="studio-answer-copy"><h2 id="correct-answer-title">Правильная точка</h2><p>${instruction}</p></div></div>
+ <div class="studio-point-editor">${src?`
+  <button type="button" class="studio-point-map" aria-label="Указать точку на изображении" aria-describedby="point-position" data-point-map>
+   <img src="${src}" alt="${e(image.filename)}" draggable="false">
+   ${pointMarker(image.point,radius)}
+  </button>
+  <div class="studio-point-controls"><label for="point-radius">Радиус</label>
+   <input id="point-radius" type="range" min="2" max="${Math.max(50,Math.ceil(percent))}" step="0.5" value="${percent}" aria-valuetext="${percent}% высоты изображения">
+   <output for="point-radius">${percent}%</output>
+  </div>
+  <p class="studio-point-position" role="status" id="point-position" ${image.point?'hidden':''}>Для выбора с клавиатуры используйте стрелки.</p>`:action}</div>`;
+}
+function syncPoint(q){
+ const map=$('[data-point-map]'),image=pointImage(q);
+ if(!map||!image)return;
+ map.querySelector('.studio-point-zone')?.remove();
+ map.insertAdjacentHTML('beforeend',pointMarker(image.point,pointRadius(q)));
+ $('#point-position').hidden=Boolean(image.point);
+}
+function placePoint(event){
+ const map=event.target.closest?.('[data-point-map]');if(!map)return;
+ const q=activeQuestion(),image=pointImage(q),img=map.querySelector('img');
+ if(q.answerType!=='point'||!image||!img.naturalWidth||!img.naturalHeight)return;
+ const rect=img.getBoundingClientRect();
+ let {x,y}=image.point||{x:.5,y:.5};
+ if(event.type==='keydown'){
+  const amount=event.shiftKey ? .05 : .005;
+  if(event.key==='ArrowLeft')x-=amount;
+  else if(event.key==='ArrowRight')x+=amount;
+  else if(event.key==='ArrowUp')y-=amount;
+  else if(event.key==='ArrowDown')y+=amount;
+  else return;
+  event.preventDefault();
+ }else if(event.detail){
+  x=(event.clientX-rect.left)/rect.width;
+  y=(event.clientY-rect.top)/rect.height;
+ }else if(image.point)return;
+ const next=pointAt(x,y,img.naturalWidth,img.naturalHeight);
+ if(image.point&&image.point.x===next.x&&image.point.y===next.y&&image.point.ratio===next.ratio)return;
+ if(!event.repeat)snapshot();
+ image.point=next;
+ focused=false;syncPoint(q);changed(false);syncQuestionState();
+}
 function answerPrompt(q){
  return q.options?'Укажите правильный вариант ниже':'Заполните поле «Правильный ответ» ниже';
 }
 function formatHTML(q){
  const format=answerFormat(q);
- return `<section class="studio-format"><h2 class="studio-type-label">Формат ответа</h2><div class="studio-binary-switch studio-format-switch studio-reveal-mode" data-mode="${format}" role="group" aria-label="Формат ответа"><span class="studio-binary-thumb" aria-hidden="true"></span>${[['text','Свой ответ'],['select','Выбор из вариантов'],['number','Числовой ответ']].map(([mode,label])=>btn('answer-format',label,'studio-binary-option',`data-type="${mode}" aria-pressed="${format===mode}"`)).join('')}</div></section>`;
+ return `<section class="studio-format"><h2 class="studio-type-label">Формат ответа</h2><div class="studio-binary-switch studio-format-switch studio-reveal-mode" data-mode="${format}" role="group" aria-label="Формат ответа"><span class="studio-binary-thumb" aria-hidden="true"></span>${[['text','Свой ответ'],['select','Выбор из вариантов'],['number','Числовой ответ'],['point','Указание точки']].map(([mode,label])=>btn('answer-format',label,'studio-binary-option',`data-type="${mode}" aria-pressed="${format===mode}"`)).join('')}</div></section>`;
 }
 function numericAnswerHint(q){
  const range=numericAnswerRange(q);
@@ -103,7 +155,7 @@ function syncNumericAnswer(q){
  $('#answer-deviation').setAttribute('aria-invalid',String(!isAnswerInteger(q.answerDeviation,0)));
 }
 function answerCardHTML(q){
- return `<section data-reveal-body class="studio-answer" aria-labelledby="correct-answer-title">${q.options?optionsHTML(q):answerFormat(q)==='number'?numericAnswerHTML(q):`<div class="studio-answer-heading"><div class="studio-answer-copy"><h2 id="correct-answer-title"><label for="correct-answer">Правильный ответ</label></h2><p id="correct-answer-hint">До ответа видит только ведущий</p></div></div><textarea rows="1" id="correct-answer" class="studio-free-answer" aria-describedby="correct-answer-hint" data-field="answer" placeholder="Что должны назвать игроки?">${e(q.answer)}</textarea>`}${answerExtraHTML(q)}</section>`;
+ return `<section data-reveal-body class="studio-answer" aria-labelledby="correct-answer-title">${q.answerType==='point'?pointAnswerHTML(q):q.options?optionsHTML(q):answerFormat(q)==='number'?numericAnswerHTML(q):`<div class="studio-answer-heading"><div class="studio-answer-copy"><h2 id="correct-answer-title"><label for="correct-answer">Правильный ответ</label></h2><p id="correct-answer-hint">До ответа видит только ведущий</p></div></div><textarea rows="1" id="correct-answer" class="studio-free-answer" aria-describedby="correct-answer-hint" data-field="answer" placeholder="Что должны назвать игроки?">${e(q.answer)}</textarea>`}${answerExtraHTML(q)}</section>`;
 }
 function syncOptionDuplicates(options,rows){
  const duplicates=duplicateOptionIndices(options);
@@ -269,7 +321,7 @@ async function fixReadiness(button){
  await closeDialog();if(activeQuestion()?.id!==owner||screen!=='editor')return;
  if(target==='type'){if(questionType(q)==='bagcat')catSettingsDialog();else questionTypePicker($('#question-type'));return;}
  if(target==='reveal'){const control=$('[data-action="reveal-mode"][data-mode="standard"]');control?.scrollIntoView({block:'nearest'});control?.focus({preventScroll:true});return;}
- if(target==='answer'){const input=$('.studio-numeric-fields [aria-invalid=true]')||$('.studio-option textarea, #correct-answer, #numeric-answer');input?.scrollIntoView({block:'nearest'});input?.focus({preventScroll:true});return;}
+ if(target==='answer'){const input=$('.studio-point-editor button')||$('.studio-numeric-fields [aria-invalid=true]')||$('.studio-option textarea, #correct-answer, #numeric-answer');input?.scrollIntoView({block:'nearest'});input?.focus({preventScroll:true});return;}
  let st=q.steps.find(st=>st.id===id);
  if(target==='content'){
   const before=scenarioParts(q.steps).before;st=before.find(st=>st.type==='text'&&!st.value.trim()||['image','audio','video'].includes(st.type)&&!media.has(st.mediaId));
@@ -284,7 +336,7 @@ async function fixReadiness(button){
 }
 
 const questionTypeChoices=[['simple','Обычный вопрос',icon('grid')],['forAll','Отвечают все',icon('group')],['stake','Вопрос-аукцион',icon('auction')],['bagcat','Кот в мешке','?'],['noRisk','Без риска',icon('heart')]];
-function questionTypeHTML(q){if(activeRound()?.type==='final')return `<section class="studio-final-rules"><strong>Скрытые ставки</strong><p>Все финалисты делают свою ставку и отвечают письменно. Стоимость определяется ставкой каждого игрока.</p>${questionType(q)!=='simple'?btn('use-final-rules','Применить правила финала','secondary'):''}</section>`;
+function questionTypeHTML(q){if(activeRound()?.type==='final')return `<section class="studio-final-rules"><strong>Скрытые ставки</strong><p>Все финалисты делают свою ставку и дают ответ. Стоимость определяется ставкой каждого игрока.</p>${questionType(q)!=='simple'?btn('use-final-rules','Применить правила финала','secondary'):''}</section>`;
  const type=questionType(q),choice=questionTypeChoices.find(c=>c[0]===(isAuction(q)?'stake':type))||questionTypeChoices[0];
  return `<section class="studio-question-type" aria-labelledby="question-type-title"><h2 class="studio-type-label" id="question-type-title">Тип вопроса</h2><div class="studio-type-rows"><div class="studio-type-row">${btn('question-type-picker',`<span class="studio-round-choice-symbol" aria-hidden="true">${choice[2]}</span><span>${choice[1]}</span>`,'studio-round-choice studio-type-trigger',`id="question-type" aria-label="Тип вопроса: ${choice[1]}" aria-haspopup="dialog"`)}<p id="question-type-help">${isAuction(q)?'Игроки делают ставки. За верный ответ ставка прибавляется, за неверный — вычитается.':type==='forAll'?'Все игроки отвечают одновременно, без кнопки и ставок.':type==='bagcat'?catHelp(q):type==='noRisk'?`Отвечает выбравший вопрос. За верный ответ — ${q.price*2}, за ошибку — без потери очков.`:'Отвечает первый нажавший кнопку. После ошибки могут отвечать другие игроки.'}</p></div>${type==='forAll'?allModeHTML(q):isAuction(q)?`<section class="studio-mode-panel"><header><div class="studio-auction-switch studio-binary-switch" data-second="${questionType(q)==='stakeAll'}" role="group" aria-label="Режим аукциона"><span class="studio-binary-thumb" aria-hidden="true"></span>${[['stake','Открытые торги'],['stakeAll','Скрытые ставки']].map(([mode,label])=>btn('select-auction-mode',label,'studio-binary-option',`data-type="${mode}" aria-pressed="${questionType(q)===mode}"`)).join('')}</div></header><dl class="studio-mode-summary"><div><dt>Как проходит</dt><dd>${auctionHelp(q)}</dd></div></dl></section>`:type==='bagcat'?`<section class="studio-mode-panel"><header>${btn('cat-settings','Настроить кота','secondary','aria-haspopup="dialog" aria-controls="step-editor" aria-expanded="false"')}</header><dl class="studio-mode-summary" data-cat-summary>${catSummary(q)}</dl></section>`:''}</div></section>`;
 }
@@ -297,7 +349,7 @@ function allModeHTML(q){
  const race=q.completionMode==='firstCorrect';
  return `<section class="studio-mode-panel"><header><div class="studio-all-switch studio-binary-switch" data-second="${race}" role="group" aria-label="Какие ответы учитывать"><span class="studio-binary-thumb" aria-hidden="true"></span>${[['all','Все ответы'],['firstCorrect','Первый верный']].map(([mode,label])=>btn('select-all-mode',label,'studio-binary-option',`data-type="${mode}" aria-pressed="${race===(mode==='firstCorrect')}"`)).join('')}</div></header><dl class="studio-mode-summary"><div><dt>Как проходит</dt><dd>${race?'Первый верный ответ завершает вопрос. Очки получает только победитель.':'Каждому за верный ответ прибавляют стоимость вопроса, за ошибку её вычитают.'}</dd></div></dl></section>`;
 }
-function auctionHelp(q){return questionType(q)==='stakeAll'?'Все допущенные игроки делают ставку и отвечают письменно. Допуск определяется правилами SIGame.':`Отвечает только победитель торгов. Номинальная стоимость — ${q.price}.`;}
+function auctionHelp(q){return questionType(q)==='stakeAll'?'Все допущенные игроки делают ставку и дают ответ. Допуск определяется правилами SIGame.':`Отвечает только победитель торгов. Номинальная стоимость — ${q.price}.`;}
 function catHelp(q){return catSettings(q).showBeforeTransfer?'Тема и стоимость известны до передачи вопроса. Отвечает только получатель кота.':'Выбравший вопрос передаёт его игроку. Затем раскрывается тема, выбирается стоимость и отвечает только получатель кота.';}
 function catSummary(q){
  const c=catSettings(q),p=c.price,price=p.maximum===0?'Минимум или максимум раунда':p.minimum===p.maximum?String(p.minimum):`${p.minimum}–${p.maximum}${p.step?' · шаг '+p.step:''}`;
@@ -373,7 +425,7 @@ function questionTypePicker(anchor){
 function stepPalette(section,disabled=false){return `<div class="studio-step-palette"><div>${['text','image','audio','video','replic'].map(type=>btn('add-step',`<span aria-hidden="true">${kinds[type][1]}</span> ${{text:'Текст',image:'Фото',audio:'Аудио',video:'Видео',replic:'Слово ведущего'}[type]}`,'studio-add-step',`data-type="${type}" data-section="${section}" ${disabled?'disabled':''}`)).join('')}</div></div>`;}
 function revealContentHTML(q){
  const custom=revealMode(q)==='custom',parts=scenarioParts(q.steps);
- return `<div data-reveal-body><div class="studio-section-steps">${custom?parts.after.map(st=>stepCard(st,q.steps.indexOf(st),q)).join(''):`<div class="studio-event-row"><article class="studio-step studio-timeline-event studio-type-answer studio-standard-reveal" data-step="standard-reveal-${q.id}"><span class="studio-step-handle" aria-hidden="true"></span><div class="studio-event-trigger"><span class="studio-step-number">${String(q.steps.length+1).padStart(2,'0')}</span><span class="studio-step-symbol answer" aria-hidden="true">✓</span><span class="studio-event-copy"><strong class="studio-step-label">Показать правильный ответ</strong><span class="studio-event-summary" data-standard-answer>${e(q.answer)||answerPrompt(q)}</span></span></div></article></div>`}</div>${custom?stepPalette('after',!parts.answer.length):''}</div>`;
+ return `<div data-reveal-body><div class="studio-section-steps">${custom?parts.after.map(st=>stepCard(st,q.steps.indexOf(st),q)).join(''):`<div class="studio-event-row"><article class="studio-step studio-timeline-event studio-type-answer studio-standard-reveal" data-step="standard-reveal-${q.id}"><span class="studio-step-handle" aria-hidden="true"></span><div class="studio-event-trigger"><span class="studio-step-number">${String(q.steps.length+1).padStart(2,'0')}</span><span class="studio-step-symbol answer" aria-hidden="true">✓</span><span class="studio-event-copy"><strong class="studio-step-label">Показать правильный ответ</strong><span class="studio-event-summary" data-standard-answer>${q.answerType==='point'?e(pointSummary(q)):e(q.answer)||answerPrompt(q)}</span></span></div></article></div>`}</div>${custom?stepPalette('after',!parts.answer.length):''}</div>`;
 }
 function scenarioHTML(q){
  const parts=scenarioParts(q.steps);
@@ -574,11 +626,22 @@ function settings(type,id,anchor){
 }
 function showValidation(forExport=false){const list=issues(pack,media);if(!list.length){if(forExport)return download();toast('Пак готов к игре!');return;}dialog('Немного доработаем пак',`<p class="dialog-description">Перед экспортом исправьте ${list.length} замечаний.</p><div class="issues-list">${list.map(x=>`<button data-action="go-issue" data-round="${x.round||''}" data-theme="${x.theme||''}" data-id="${x.question||''}"><span>!</span>${e(x.message)} <b>›</b></button>`).join('')}</div>`);}
 async function download(){const b=$('[data-action="export"]');if(b)b.disabled=true;try{const bytes=await exportSIQ(pack,media),link=document.createElement('a'),href=URL.createObjectURL(new Blob([bytes],{type:'application/zip'}));link.href=href;link.download=siqFilename(pack.name);link.click();setTimeout(()=>URL.revokeObjectURL(href),10000);toast('Пак .siq готов. Загрузите его в SIGame.');return true;}catch(err){toast(err.message);return false;}finally{if(b)b.disabled=false;}}
-function showPreview(){previewStageMotion.stop();if(!activeQuestion()?.steps.length)return toast('Сначала добавьте шаг в сценарий.');previewDemo=createPreviewDemo(activeQuestion(),activeRound(),activeTheme());previewIndex=0;paintPreviewDialog();}
+function pointPreviewHTML(q){
+ const image=pointImage(q);
+ if(pointAnswerError(q)||!media.has(image?.mediaId))return `<p>${e(pointAnswerError(q)||'Загрузите изображение для указания точки')}</p>`;
+ return `<div class="studio-point-map"><img src="${url(image.mediaId)}" alt="${e(image.filename)}">${pointMarker(image.point,pointRadius(q))}</div>`;
+}
+function showPreview(){
+ previewStageMotion.stop();
+ const q=activeQuestion();
+ if(!q?.steps.length)return toast('Сначала добавьте шаг в сценарий.');
+ const error=pointAnswerError(q);if(error)return toast(error);
+ previewDemo=createPreviewDemo(q,activeRound(),activeTheme());previewIndex=0;paintPreviewDialog();
+}
 function paintPreviewDialog(){
  const q=activeQuestion();if(!q)return;if(previewDemo?.questionId!==q.id)previewDemo=createPreviewDemo(q,activeRound(),activeTheme());
  previewReading();previewReading=()=>{};$('#dialog').querySelectorAll('audio,video').forEach(player=>player.pause());const wasPreview=$('#dialog').open&&$('#dialog').classList.contains('studio-preview-dialog'),frames=previewDemo.frames,frame=frames[previewIndex];if(!frame)return;
- const content=frame.board?previewBoardHTML(frame.board):frame.contentIndex!==undefined?previewContent(q,frame.contentIndex):frame.kind==='replic'?'':`<div class="demo-stage"><h3>${e(frame.scene||frame.title)}</h3></div>`;
+ const content=frame.showPoint?pointPreviewHTML(q):frame.board?previewBoardHTML(frame.board):frame.contentIndex!==undefined?previewContent(q,frame.contentIndex):frame.kind==='replic'?'':`<div class="demo-stage"><h3>${e(frame.scene||frame.title)}</h3></div>`;
  const playArea=`<div class="game-screen"><div class="screen-header"><span>${e(frame.title)}</span><b>${frame.board?'Игровое поле':activeRound().type==='final'?'Финал':specialLabel(q)||q.price}</b></div><div class="screen-content${frame.answerWindow&&q.options?' has-options':''}">${content}${frame.answerWindow&&q.options?`<div class="demo-options">${q.options.map(o=>`<span><b>${e(o.label)}</b> ${e(o.text)}</span>`).join('')}</div>`:''}</div><div class="screen-brand">${frame.answerWindow?'<span id="preview-countdown" role="timer"></span>':frame.reveal?'ПРАВИЛЬНЫЙ ОТВЕТ':'СВОЯ ИГРА ✦'}</div></div>${frame.kind==='replic'?`<section class="demo-showman-replic" aria-label="Слово ведущего" aria-live="polite"><header><strong>Слово ведущего</strong><button type="button" class="icon-button" data-dismiss-showman aria-label="Скрыть слово ведущего">×</button></header><p>${e(frame.replic)||'Добавьте реплику ведущего'}</p></section>`:''}<div class="demo-players" aria-label="Игроки">${frame.players.map((p,i)=>`<article class="demo-player" data-demo-player="${i}"><div class="demo-bubble-slot" aria-live="polite"></div><span class="demo-avatar">${previewAvatar}</span><strong>${p.name}</strong><b data-demo-score>${p.hidden?'######':p.score}</b></article>`).join('')}</div>`;
  if(!wasPreview){
   dialog('Предпросмотр вопроса',`<div class="demo-layout"><main class="demo-play-area">${playArea}</main><aside class="demo-sidebar" aria-label="Этапы предпросмотра"><h3>Этапы</h3><ol>${frames.map((f,i)=>previewStageHTML(f,i,{board:icon('grid'),stake:icon('auction')})).join('')}</ol><div class="demo-controls">${btn('play-prev','← Назад','secondary')}${btn('play-next','Далее →','primary','data-preview-next')}${btn('preview','↻ Начать заново','secondary')}</div></aside></div>`);
@@ -736,7 +799,8 @@ document.addEventListener('submit',ev=>{if(panelMotion.isClosing($('#dialog'))&&
   snapshot();for(const [key,value]of values)target[key]=['price','difficulty'].includes(key)?Number(value):value.trim();
  }
  closeDialog();changed();});
-function syncQuestionState(){const q=activeQuestion();if(!q)return;syncNumericAnswer(q);const standard=$('[data-standard-answer]');if(standard)standard.textContent=q.answer||answerPrompt(q);for(const st of q.steps){const card=$(`.studio-step[data-step="${st.id}"]`);if(!card)continue;card.querySelector('.studio-event-summary').textContent=stepSummary(st);if(st.type==='answer')card.querySelector('.studio-step-label').textContent=answerLabel(q,activeRound());}const bad=issues(pack,media).some(x=>x.question===q.id);const cell=$(`.studio-question-cell[data-id="${q.id}"]`);if(cell){cell.classList.toggle('complete',!bad);cell.title=cellTitle(q);}}
+function syncQuestionState(){const q=activeQuestion();if(!q)return;syncNumericAnswer(q);const standard=$('[data-standard-answer]');if(standard)standard.textContent=q.answerType==='point'?pointSummary(q):q.answer||answerPrompt(q);
+for(const st of q.steps){const card=$(`.studio-step[data-step="${st.id}"]`);if(!card)continue;card.querySelector('.studio-event-summary').textContent=stepSummary(st);if(st.type==='answer')card.querySelector('.studio-step-label').textContent=answerLabel(q,activeRound());}const bad=issues(pack,media).some(x=>x.question===q.id);const cell=$(`.studio-question-cell[data-id="${q.id}"]`);if(cell){cell.classList.toggle('complete',!bad);cell.title=cellTitle(q);}}
 
 document.addEventListener('change',ev=>{
  if(ev.target.matches('[name="correct-option"]'))editOptions('choose',Number(ev.target.value));
@@ -757,6 +821,19 @@ document.addEventListener('input',ev=>{
  }
  $('[data-option-error]').textContent=optionError(q);changed(false);syncQuestionState();
 });
+document.addEventListener('click',placePoint);
+document.addEventListener('keydown',placePoint);
+document.addEventListener('input',ev=>{
+ const control=ev.target;if(control.id!=='point-radius')return;
+ const q=activeQuestion();if(q.answerType!=='point')return;
+ if(!control.dataset.editing){snapshot();control.dataset.editing='true';}
+ q.pointDeviation=Number(control.value)/100;
+ control.setAttribute('aria-valuetext',control.value+'% высоты изображения');
+ control.nextElementSibling.textContent=control.value+'%';
+ focused=false;syncPoint(q);changed(false);syncQuestionState();
+});
+document.addEventListener('change',ev=>{if(ev.target.id==='point-radius')delete ev.target.dataset.editing;});
+
 document.addEventListener('focusin',ev=>{if(ev.target.matches('[data-option],[data-option-key],[data-field],[data-step-field],[data-theme-field],#cat-settings-form input'))focused=false;});
 document.addEventListener('input',ev=>{const form=ev.target.closest('#cat-settings-form');if(form)saveCatSettings(form,ev.target.name);});
 document.addEventListener('input',ev=>{if(ev.target.id==='answer-entry-input')ev.target.setCustomValidity('');const el=ev.target,q=activeQuestion();if(!q||!el.matches('[data-field],[data-step-field]'))return;if(!focused){snapshot();focused=true;}if(el.dataset.field)q[el.dataset.field]=el.value;else{const s=q.steps.find(s=>s.id===el.dataset.id);s[el.dataset.stepField]=el.type==='checkbox'?el.checked:el.type==='range'?Math.max(Number(el.min)||1,Math.min(60,Math.round(Number(el.value)||1))):el.value;if(el.dataset.stepField==='caption'){if(s.caption.trim()&&s.duration===1)s.duration=2;const slider=stepWindow.querySelector('[data-step-field="duration"]');if(slider){slider.min=s.caption.trim()?'2':'1';slider.value=s.duration;}const scale=stepWindow.querySelector('.studio-duration-scale span');if(scale)scale.textContent=(s.caption.trim()?'2':'1')+' сек';}}if(['duration','caption'].includes(el.dataset.stepField)){const out=$(`.studio-duration-value[data-id="${el.dataset.id}"]`);if(out)out.textContent=`${q.steps.find(st=>st.id===el.dataset.id).duration} сек`;}changed(false);syncQuestionState();});
@@ -771,7 +848,7 @@ let compactPointerOutside=false;
 function outsideCompactDialog(ev){const d=$('#dialog'),r=d.getBoundingClientRect();return d.open&&d.classList.contains('studio-settings-popover')&&ev.target===d&&(ev.clientX<r.left||ev.clientX>r.right||ev.clientY<r.top||ev.clientY>r.bottom);}
 $('#dialog').addEventListener('pointerdown',ev=>{compactPointerOutside=outsideCompactDialog(ev);});
 $('#dialog').addEventListener('click',ev=>{if(compactPointerOutside&&outsideCompactDialog(ev))closeDialog();compactPointerOutside=false;});
-$('#media-file').addEventListener('change',async ev=>{const file=ev.target.files[0];ev.target.value='';if(!file||!uploadTarget)return;if(file.size>100*1024*1024)return toast('Выберите файл до 100 МБ');const {q,id}=uploadTarget,s=q.steps.find(s=>s.id===id);if(!s)return;const current=()=>questions(pack).includes(q)&&q.steps.includes(s);if(!current())return toast('Загрузка отменена: вопрос или шаг изменён.');const allowed={image:['png','jpg','jpeg','webp','gif'],audio:['mp3','wav','ogg'],video:['mp4','webm']};if(!allowed[s.type].includes(file.name.split('.').pop().toLowerCase()))return toast('Формат файла не подходит для этого шага');const mediaId=uid();pendingMedia.add(mediaId);try{await storage.putMedia(mediaId,file);if(!current())return toast('Загрузка отменена: вопрос или шаг изменён.');snapshot();media.set(mediaId,file);s.mediaId=mediaId;s.filename=file.name;s.value='';changed();toast('Файл добавлен и сохранён на устройстве');}catch{toast('Не удалось сохранить файл. Возможно, закончилось место в браузере.');}finally{pendingMedia.delete(mediaId);}});
+$('#media-file').addEventListener('change',async ev=>{const file=ev.target.files[0];ev.target.value='';if(!file||!uploadTarget)return;if(file.size>100*1024*1024)return toast('Выберите файл до 100 МБ');const {q,id}=uploadTarget,s=q.steps.find(s=>s.id===id);if(!s)return;const current=()=>questions(pack).includes(q)&&q.steps.includes(s);if(!current())return toast('Загрузка отменена: вопрос или шаг изменён.');const allowed={image:['png','jpg','jpeg','webp','gif'],audio:['mp3','wav','ogg'],video:['mp4','webm']};if(!allowed[s.type].includes(file.name.split('.').pop().toLowerCase()))return toast('Формат файла не подходит для этого шага');const mediaId=uid();pendingMedia.add(mediaId);try{await storage.putMedia(mediaId,file);if(!current())return toast('Загрузка отменена: вопрос или шаг изменён.');snapshot();media.set(mediaId,file);delete s.point;s.mediaId=mediaId;s.filename=file.name;s.value='';changed();toast('Файл добавлен и сохранён на устройстве');}catch{toast('Не удалось сохранить файл. Возможно, закончилось место в браузере.');}finally{pendingMedia.delete(mediaId);}});
 let importingPack=false,pendingImport=null;
 async function showImportReview(session,state,{row=null}={}){
  const d=$('#dialog'),updating=d.open&&d.classList.contains('import-review-dialog');
@@ -841,7 +918,7 @@ async function enterEditor(){if(opening)return;opening=true;try{await loadMedia(
 function createPackForm(){setupEntryOrigin=$('[data-action="create-pack"]')?.getBoundingClientRect()||null;setupEntryScene=captureSetupHome($('.welcome-page'));if($('#dialog').open)closeDialog(true);screen='setup';render();window.scrollTo(0,0);}
 async function startPack(next,name){if(opening)return;opening=true;try{await loadMedia();if(hasDraft)snapshot();next.name=name;pack=next;for(const q of questions(pack))q.steps=ensureAnswerStep(q.steps);select(pack.rounds[0],pack.rounds[0]?.themes[0],pack.rounds[0]?.themes[0]?.questions[0]);closeDialog();screen='editor';changed();await importMotion.revealEditor($('#app'));}catch(err){toast(err.message);}finally{opening=false;}}
 async function openDemo(){if(hasDraft&&!confirm(`Открыть пример вместо черновика «${pack.name}»? Для отдельной копии сначала скачайте текущий пак. Замену можно отменить в редакторе.`))return;await startPack(initial(true),'Хороший вечер');}
-try{await storage.openDB();const draft=await storage.getDraft();hasDraft=!!draft;pack=draft||initial(false);if(draft)questions(pack).forEach(orderOptionLabels);}catch{pack=initial(false);storageOK=false;toast('Браузер не разрешил автосохранение. Скачивайте .siq для сохранения работы.');}if(storageOK)try{await storage.pruneMedia([pack]);}catch{storageOK=false;toast('Не удалось освободить место в браузере. Скачайте резервную копию пака.');}select(pack.rounds[0],pack.rounds[0]?.themes[0],pack.rounds[0]?.themes[0]?.questions[0]);render();
+try{await storage.openDB();const draft=await storage.getDraft();hasDraft=!!draft;pack=draft||initial(false);if(draft)questions(pack).forEach(restoreQuestionDraft);}catch{pack=initial(false);storageOK=false;toast('Браузер не разрешил автосохранение. Скачивайте .siq для сохранения работы.');}if(storageOK)try{await storage.pruneMedia([pack]);}catch{storageOK=false;toast('Не удалось освободить место в браузере. Скачайте резервную копию пака.');}select(pack.rounds[0],pack.rounds[0]?.themes[0],pack.rounds[0]?.themes[0]?.questions[0]);render();
 
 function fitText(el){
  if(!el.matches('#correct-answer,.studio-step-text'))return;

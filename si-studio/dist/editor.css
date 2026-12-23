@@ -731,8 +731,9 @@ dialog.library-usage-dialog::backdrop{background:transparent;backdrop-filter:non
 /* Answer format stays in place while the blue card changes height. */
 .studio-format{margin-top:26px;scroll-margin-top:16px}
 .studio-format .studio-type-label{margin:0}
-.studio-format-switch{width:530px;height:44px;grid-template-columns:repeat(3,minmax(0,1fr))}
-.studio-format-switch>.studio-binary-thumb{width:calc((100% - 8px)/3)}
+.studio-format-switch{width:620px;height:50px;grid-template-columns:repeat(4,minmax(0,1fr))}
+.studio-format-switch>.studio-binary-thumb{width:calc((100% - 8px)/4)}
+.studio-format-switch[data-mode=point]>.studio-binary-thumb{transform:translateX(300%)}
 .studio-format-switch[data-mode=select]>.studio-binary-thumb{transform:translateX(100%)}
 .studio-format-switch[data-mode=number]>.studio-binary-thumb{transform:translateX(200%)}
 .studio-format-switch>.studio-binary-option{white-space:normal;line-height:1.2;padding:0 6px}
@@ -791,3 +792,20 @@ dialog.library-usage-dialog::backdrop{background:transparent;backdrop-filter:non
 .demo-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%;flex:none;text-align:left}
 .demo-options span{font-size:16px;line-height:1.35;overflow-wrap:anywhere;white-space:pre-wrap;border:1px solid #ffffff50;border-radius:8px;background:#ffffff12;padding:10px;color:#fff}
 .demo-options b{color:#ffda89;margin-right:6px}
+
+/* The map and the overlay share the exact bounds of the displayed image. */
+.studio-answer>.studio-point-editor{display:flex;flex-direction:column;align-items:stretch;gap:12px;margin-top:14px;min-width:0}
+.studio-point-editor>.secondary{align-self:flex-start;color:#294c83;background:#fff;font-size:14px}
+.studio-point-map{display:block;position:relative;align-self:center;max-width:100%;width:fit-content;margin:0;padding:0;border:0;border-radius:6px;overflow:hidden;line-height:0;background:#132c58;isolation:isolate}
+button.studio-point-map{cursor:crosshair;touch-action:manipulation}
+button.studio-point-map:focus-visible{outline:3px solid #b7d5ff;outline-offset:3px}
+.studio-point-map>img,.studio-demo-dialog .screen-content .studio-point-map>img{display:block;width:auto;height:auto;max-width:100%;max-height:clamp(220px,38vh,440px);user-select:none}
+.studio-demo-dialog .screen-content .studio-point-map{flex:none}
+.studio-point-zone{position:absolute;transform:translate(-50%,-50%);border-radius:50%;background:#21d88244;box-shadow:inset 0 0 0 2px #51faac,0 0 0 1px #073a32aa;pointer-events:none}
+.studio-point-zone::after{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:7px;height:7px;background:#0fb975;border:2px solid white;border-radius:50%;box-shadow:0 1px 4px #002c30aa}
+.studio-point-controls{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;align-items:center;color:#f1f6ff;font-size:15px}
+.studio-point-controls input[type=range]{min-width:0;width:100%;height:28px;cursor:pointer;accent-color:#9ad7ff;padding:0;background:transparent;border:0;box-shadow:none}
+.studio-point-controls output{min-width:50px;text-align:right;font-variant-numeric:tabular-nums}
+.studio-point-position{font-size:14px;line-height:1.5;color:#d6e4ff;margin:0}
+.studio-demo-dialog .screen-content:has(>.studio-point-map){container-type:size}
+.studio-demo-dialog .screen-content .studio-point-map>img{max-height:100cqh;max-width:100cqw}

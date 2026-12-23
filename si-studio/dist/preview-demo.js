@@ -3,9 +3,9 @@ import {questionType,catSettings,kinds,stepKind,stepSummary,answerLabel,answerFo
 
 // Each stage has a deterministic local animation, with snapshots for back/restart.
 export function createPreviewDemo(q,round,theme){
- const type=round.type==='final'?'stakeAll':questionType(q),nominal=Math.max(0,Number(q.price)||0),base=Math.max(1000,nominal*10),right=q.answer.trim()||'Ответ не указан';
+ const point=q.answerType==='point',type=round.type==='final'?'stakeAll':questionType(q),nominal=Math.max(0,Number(q.price)||0),base=Math.max(1000,nominal*10),right=point?'Точка указана':q.answer.trim()||'Ответ не указан';
  const numeric=answerFormat(q)==='number',range=numericAnswerRange(q);
- const wrong=numeric?(range?String(range[1]<2147483647?range[1]+1:range[0]>-2147483648?range[0]-1:'Нет ответа'):'Нет ответа'):(q.options?.find(o=>o.label!==q.correctOption)?.text||'Другой ответ');
+ const wrong=point?'Точка указана':numeric?(range?String(range[1]<2147483647?range[1]+1:range[0]>-2147483648?range[0]-1:'Нет ответа'):'Нет ответа'):(q.options?.find(o=>o.label!==q.correctOption)?.text||'Другой ответ');
  const race=type==='forAll'&&q.completionMode==='firstCorrect';
  const collectAll=type==='stakeAll'||(type==='forAll'&&!race);
  let players=Array.from({length:3},(_,i)=>({name:`Игрок ${i+1}`,score:base+i*500,hidden:false})),price=nominal,recipient=1;
@@ -30,7 +30,7 @@ export function createPreviewDemo(q,round,theme){
   add('Тема кота',{kind:'bagcat',scene:cat.theme||theme.name});const cost=add(p.maximum!==0&&p.minimum===p.maximum?'Стоимость кота':'Выбор стоимости',{kind:'bagcat',scene:cat.theme||theme.name});
   popup(cost,recipient,p.maximum!==0&&p.minimum===p.maximum?`Стоимость ${price}`:`Выбираю ${price}`);clear(cost);
  }else if(type==='forAll'){
-  add('Отвечают все',{scene:race?'Кто первым ответит верно?':q.options?'Каждый выбирает свой ответ':'Каждый пишет свой ответ. Ставок нет.',summary:'Отвечают все',symbol:'✎'});
+  add('Отвечают все',{scene:race?'Кто первым ответит верно?':point?'Каждый указывает точку':q.options?'Каждый выбирает свой ответ':'Каждый пишет свой ответ. Ставок нет.',summary:'Отвечают все',symbol:'✎'});
  }else if(type==='noRisk'){
   price=nominal*2;recipient=0;add('Без риска',{scene:`Верный ответ: +${price}. Ошибка: без потери очков.`,summary:'Отвечает выбравший вопрос',symbol:'♡'});
  }else if(type==='stake'){
@@ -43,7 +43,7 @@ export function createPreviewDemo(q,round,theme){
  const marker=q.steps.findIndex(st=>st.type==='answer'),split=marker<0?q.steps.length:marker,lastVisual=q.steps.slice(0,split).findLastIndex(st=>['text','image'].includes(st.type)&&(!st.placement||st.placement==='screen'));
  const contentFrame=(i,extra={})=>{const st=q.steps[i],kind=stepKind(st),replic=kind==='replic',previous=q.steps.slice(0,i).findLastIndex(s=>['text','image'].includes(s.type)&&(!s.placement||s.placement==='screen'));return add(kinds[kind][0],{kind,summary:stepSummary(st),contentIndex:replic?(previous>=0?previous:undefined):i,step:st,...(replic?{replic:st.value}:{}),...extra});};
  for(let i=0;i<split;i++)contentFrame(i);
- const duration=q.steps[marker]?.duration||10,answer=add(q.options?'Выбор из вариантов':numeric?'Числовой ответ':answerLabel(q,round),{kind:'answer',summary:stepSummary(q.steps[marker]||{type:'answer',duration:0}),answerWindow:true,step:q.steps[marker]||{type:'answer',duration:0},contentIndex:lastVisual>=0?lastVisual:undefined,scene:q.options?'Выберите ответ':numeric?'Введите целое число':'Время ответа',clockSeconds:duration});
+ const duration=q.steps[marker]?.duration||10,answer=add(point?'Укажите точку':q.options?'Выбор из вариантов':numeric?'Числовой ответ':answerLabel(q,round),{kind:'answer',summary:stepSummary(q.steps[marker]||{type:'answer',duration:0}),answerWindow:true,step:q.steps[marker]||{type:'answer',duration:0},contentIndex:lastVisual>=0?lastVisual:undefined,scene:point?'Укажите точку':q.options?'Выберите ответ':numeric?'Введите целое число':'Время ответа',clockSeconds:duration});
  const think=fraction=>answer.events.push({duration:duration*1000*fraction,clock:true,players:snapshot()});
  if(type==='simple'){
   think(.3);judge(answer,0,false,price);think(.3);judge(answer,1,true,price);
@@ -53,7 +53,7 @@ export function createPreviewDemo(q,round,theme){
   think(.7);for(let i=0;i<3;i++){popup(answer,i,'Ответ записан',450);clear(answer);}think(.3);
  }else{think(.5);judge(answer,type==='stake'?1:recipient,true,price);}
  if(revealMode(q)==='standard'){
-  const reveal=add('Показать правильный ответ',{kind:'answer',symbol:'✓',summary:right,scene:right,reveal:true,autoAdvance:collectAll});if(collectAll)reveal.events.push({duration:1400,players:snapshot()});
+  const reveal=add('Показать правильный ответ',{kind:'answer',symbol:'✓',summary:right,scene:right,...(point?{showPoint:true}:{}),reveal:true,autoAdvance:collectAll});if(collectAll)reveal.events.push({duration:1400,players:snapshot()});
  }else{
   for(let i=split+1;i<q.steps.length;i++)contentFrame(i,{reveal:true,autoAdvance:collectAll&&i===q.steps.length-1});
  }

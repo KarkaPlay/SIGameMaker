@@ -1,5 +1,5 @@
 import {createPanelMotion} from './panel-motion.js';
-import {uid,questions,orderOptionLabels} from './model.js';
+import {uid,questions,restoreQuestionDraft} from './model.js';
 import {importSIQ,exportSIQ,siqFilename} from './siq.js';
 import {emptyMergePack,addMergeItem,mergeIssues,mergeMedia} from './merge-model.js';
 import {getMergeDraft,saveMergeDraft} from './storage.js';
@@ -77,7 +77,7 @@ export function createMerger({root,onHome,toast}){
     <div class="merge-source-themes">${r.themes.map((t,ti)=>`
      <article class="merge-source-theme ${state.stage?'has-transfer':''}"><details data-key="source-${side}-${t.id}">
       <summary ${transfer(ri,ti)}><span class="merge-source-name">${e(t.name)}</span><small>${count(t.questions.length,['вопрос','вопроса','вопросов'])}</small></summary>
-      <ol>${t.questions.map(q=>`<li><strong>${r.type==='final'?'Финал':q.price}</strong> ${e(q.steps.find(s=>s.type==='text')?.value||'Медиавопрос')}<small>Ответ: ${e(q.answer)}</small></li>`).join('')}</ol>
+      <ol>${t.questions.map(q=>`<li><strong>${r.type==='final'?'Финал':q.price}</strong> ${e(q.steps.find(s=>s.type==='text')?.value||'Медиавопрос')}<small>Ответ: ${q.answerType==='point'?'Точка на изображении':e(q.answer)}</small></li>`).join('')}</ol>
      </details>${add(ri,ti,t.name)}</article>`).join('')}</div>
    </details>${add(ri,undefined,r.name)}</article>`).join(''):`<div class="merge-upload-hint"><span aria-hidden="true">${icon('upload')}</span><p>Перетащите сюда .siq</p>${b('load','Выбрать файл',`data-side="${side}" class="secondary" ${busy?'disabled':''}`)}<small>Пак останется без изменений</small></div>`}</div></section>`;
  }
@@ -142,5 +142,5 @@ export function createMerger({root,onHome,toast}){
  root.addEventListener('dragleave',ev=>{const area=ev.target.closest('.merge-hover');if(area&&!area.contains(ev.relatedTarget))area.classList.remove('merge-hover');});
  root.addEventListener('drop',ev=>{const area=ev.target.closest('[data-drop],.merge-source');if(!area)return;ev.preventDefault();area.classList.remove('merge-hover');if(area.dataset.drop&&drag){copy(drag);drag=null;}else if(area.matches('.merge-source')&&ev.dataTransfer.files.length){if(ev.dataTransfer.files.length!==1){toast('Перетащите один .siq в каждую панель');return;}load(ev.dataTransfer.files[0],Number(area.dataset.side));}});
  window.addEventListener('beforeunload',ev=>{if(pending||dirty||unsaved){ev.preventDefault();ev.returnValue='';}});
- return {async open(){if(!loaded){try{const saved=await getMergeDraft();if(saved){state=saved;questions(state.pack).forEach(orderOptionLabels);state.media=mergeMedia(state.pack,state.media);}}catch{toast('Сохранённая сборка недоступна');}loaded=true;}render();move(root.querySelector('.merge-workspace'),[{transform:`translateX(${window.innerWidth}px)`,opacity:0},{transform:'none',opacity:1}]);}};
+ return {async open(){if(!loaded){try{const saved=await getMergeDraft();if(saved){state=saved;questions(state.pack).forEach(restoreQuestionDraft);state.media=mergeMedia(state.pack,state.media);}}catch{toast('Сохранённая сборка недоступна');}loaded=true;}render();move(root.querySelector('.merge-workspace'),[{transform:`translateX(${window.innerWidth}px)`,opacity:0},{transform:'none',opacity:1}]);}};
 }

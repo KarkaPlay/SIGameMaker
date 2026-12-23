@@ -1,5 +1,13 @@
 # Проверки SI Studio
 
+## Указание точки — 23.12.2026
+
+- Сверены [выбор последнего изображения в SIQuester](https://github.com/VladimirKhil/SI/blob/master/src/SIQuester/SIQuester.ViewModel/PointAnswerViewModel.cs), [разбор параметров в QuestionEngine](https://github.com/VladimirKhil/SI/blob/master/src/Common/SIEngine.Core/QuestionEngine.cs), [проверка координат в AnswerChecker](https://github.com/VladimirKhil/SI/blob/master/src/SICore/SICore/Clients/Other/AI/AnswerChecker.cs) и [нижний порог 0,02 в GameController](https://github.com/VladimirKhil/SI/blob/master/src/SICore/SICore/Clients/Game/GameController.cs). В [сценариях SIGame](https://github.com/VladimirKhil/SI/blob/master/src/Common/SIPackages/ScriptsLibrary.cs) формат ответа задаётся независимо от правил. В редакторе это четвёртый формат ответа, в архиве — параметр `answerType=point`.
+- Для обычного вопроса, обоих вариантов кота, двух режимов аукциона, обоих режимов «Отвечают все», «Без риска» и финала проверены XSD, повторное открытие, сохранение правил и этапы предпросмотра. Проверена миграция старых черновиков и переключение между четырьмя форматами.
+- Проверены ввод мышью и стрелками на моделях горизонтального и вертикального изображений, пересчёт области, группировка изменений ползунка в истории, сохранение прежних форматов, проверка готовности, предпросмотр со стандартным и собственным раскрытием, перенос при объединении и отказ импорта повреждённых данных.
+- Архивы с подписью и без неё прошли проверку `xmllint` по SIQ 5 XSD и обратный импорт. При наличии подписи её текст и изображение входят в одну группу показа, изображение идёт последним. Все тесты Node.js прошли.
+- Визуальная проверка на 1280×720 и 1440×900 не выполнена. Не удалось запустить тестовый браузер или локальный сервер, Safari не предоставил доступ, встроенный браузер не открывает локальные файлы. Проверки обработчиков выполнены в Node.js с имитацией DOM. Сеанс SIGame Online не проводился.
+
 ## Числовой ответ — 23.12.2026
 
 - По исходникам SIGame подтверждены `answerType=number`, целочисленный параметр `answerDeviation`, единственное числовое значение `right/answer` и сравнение абсолютной разницы с погрешностью включительно. См. [QuestionEngine](https://github.com/VladimirKhil/SI/blob/master/src/Common/SIEngine.Core/QuestionEngine.cs), [AnswerChecker](https://github.com/VladimirKhil/SI/blob/master/src/SICore/SICore/Clients/Other/AI/AnswerChecker.cs) и [NumericAnswerViewModel](https://github.com/VladimirKhil/SI/blob/master/src/SIQuester/SIQuester.ViewModel/NumericAnswerViewModel.cs). Значения ограничены диапазоном Int32, погрешность неотрицательна.

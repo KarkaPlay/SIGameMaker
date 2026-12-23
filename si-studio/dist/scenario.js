@@ -33,15 +33,25 @@ export function setRevealMode(q,mode){
 }
 export function canReorderScenario(q,next){return revealMode(q)==='custom'||scenarioParts(next).after.length===0;}
 // A caption is simultaneous screen content; the pair retains the image's timing and group boundary.
-export function expandCaptions(steps){if(steps.some(st=>st.type==='image'&&st.caption?.trim()&&st.duration===1))throw Error('Для изображения с подписью задайте не менее 2 сек или время по настройкам игры');return steps.flatMap(st=>st.type==='image'&&st.caption?.trim()?
- [{...st,wait:false,duration:Math.floor(st.duration/2)},{type:'text',value:st.caption,duration:Math.ceil(st.duration/2),wait:st.wait,placement:st.placement}]:[st]);}
+export function expandCaptions(steps,pointLast=false){
+ return steps.flatMap((st,i)=>{
+  if(st.type!=='image'||!st.caption?.trim())return [st];
+  if(st.duration===1)throw Error('Для изображения с подписью задайте не менее 2 сек или время по настройкам игры');
+  // The point picker needs the image last, even within a simultaneous caption group.
+  const text={type:'text',value:st.caption,placement:st.placement};
+  const [first,last]=pointLast&&i===steps.length-1?[text,st]:[st,text];
+  return [{...first,wait:false,duration:Math.floor(st.duration/2)},{...last,wait:st.wait,duration:Math.ceil(st.duration/2)}];
+ });
+}
 export function captionRecords(q){let index=0;const records=[];for(const st of q.steps){if(st.type==='image'&&st.caption?.trim()){records.push({index,text:st.caption});index++;}index++;}return records;}
 export function restoreCaptions(q,records){
  if(!Array.isArray(records))return;
  for(const record of [...records].reverse()){
   const i=record?.index;if(!Number.isInteger(i)||i<0)continue;
-  const image=q.steps[i],text=q.steps[i+1];
-  if(image?.type!=='image'||image.wait!==false||text?.type!=='text'||text.value!==record.text||typeof record.text!=='string'||!record.text.trim()||image.duration!==Math.floor((image.duration+text.duration)/2)||(image.placement||'screen')!==(text.placement||'screen'))continue;
-  q.steps.splice(i,2,{...image,caption:text.value,wait:text.wait,duration:image.duration+text.duration});
+  const first=q.steps[i],last=q.steps[i+1];
+  const reversed=q.answerType==='point'&&last?.point&&q.steps[i+2]?.type==='answer';
+  const [image,text]=reversed?[last,first]:[first,last];
+  if(image?.type!=='image'||first?.wait!==false||text?.type!=='text'||text.value!==record.text||typeof record.text!=='string'||!record.text.trim()||first.duration!==Math.floor((image.duration+text.duration)/2)||(image.placement||'screen')!==(text.placement||'screen'))continue;
+  q.steps.splice(i,2,{...image,caption:text.value,wait:last.wait,duration:image.duration+text.duration});
  }
 }

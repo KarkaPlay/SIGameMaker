@@ -1,3 +1,4 @@
+import {pointAnswerError} from './point.js';
 export const uid=()=>crypto.randomUUID();
 export const kinds={text:['Текст на экране','T'],replic:['Слово ведущего','❝'],image:['Изображение','▧'],audio:['Аудио','♫'],video:['Видео','▷'],answer:['Игроки отвечают','⌁']};
 // Replicas retain the native text placement, including imported SIQ 4 oral/say.
@@ -6,7 +7,7 @@ export const questionTypes={simple:'Обычный вопрос',forAll:'Отв�
 export const questionType=q=>q.type===undefined?'simple':q.type;
 export const isAuction=q=>['stake','stakeAll'].includes(questionType(q));
 export const auctionLabel=q=>questionType(q)==='stakeAll'?'Скрытые ставки':'Аукцион';
-export const answerLabel=(q,r)=>r?.type==='final'?'Финалисты отвечают':['stakeAll','forAll'].includes(questionType(q))?(q.options?'Все игроки выбирают вариант':'Все игроки отвечают письменно'):questionType(q)==='stake'?'Победитель аукциона отвечает':questionType(q)==='bagcat'?'Получатель кота отвечает':questionType(q)==='noRisk'?'Выбравший вопрос отвечает':'Игроки отвечают';
+export const answerLabel=(q,r)=>q.answerType==='point'?(r?.type==='final'?'Финалисты указывают точку':({bagcat:'Получатель кота указывает точку',stake:'Победитель аукциона указывает точку',noRisk:'Выбравший вопрос указывает точку',forAll:'Все игроки указывают точку',stakeAll:'Все игроки указывают точку'})[questionType(q)]||'Игроки указывают точку'):r?.type==='final'?'Финалисты отвечают':['stakeAll','forAll'].includes(questionType(q))?(q.options?'Все игроки выбирают вариант':'Все игроки отвечают письменно'):questionType(q)==='stake'?'Победитель аукциона отвечает':questionType(q)==='bagcat'?'Получатель кота отвечает':questionType(q)==='noRisk'?'Выбравший вопрос отвечает':'Игроки отвечают';
 export const catSettings=q=>q.cat??{theme:'',selectionMode:'exceptCurrent',price:{minimum:0,maximum:0,step:0}};
 export function catSettingsError(cat){
  if(!cat||typeof cat.theme!=='string'||!['any','exceptCurrent'].includes(cat.selectionMode))return 'Проверьте тему и правило передачи кота';
@@ -135,7 +136,7 @@ export function optionError(q){
  return '';
 }
 
-export const answerFormat=q=>q.options?'select':q.answerType==='number'?'number':'text';
+export const answerFormat=q=>q.answerType==='point'?'point':q.options?'select':q.answerType==='number'?'number':'text';
 const minAnswerNumber=-2147483648,maxAnswerNumber=2147483647;
 // SIGame parses both the answer and absolute deviation as signed 32-bit integers.
 export function isAnswerInteger(value,minimum=minAnswerNumber){
@@ -155,10 +156,12 @@ export function numericAnswerRange(q){
 }
 export function setAnswerFormat(q,format){
  const previous=answerFormat(q);
- if(previous===format||!['text','select','number'].includes(format))return;
+ if(previous===format||!['text','select','number','point'].includes(format))return;
  if(previous==='select'){
   q.savedOptions=q.options;
   delete q.options;
+ }else if(previous==='point'){
+  delete q.answerType;
  }else if(previous==='number'){
   q.savedNumericAnswer=q.answer;
   delete q.answerType;
@@ -169,7 +172,11 @@ export function setAnswerFormat(q,format){
  }
  if(format==='text')return;
  q.freeAnswer=q.answer;
- if(format==='number'){
+ if(format==='point'){
+  q.answerType='point';
+  q.answer='';
+  q.pointDeviation??=.05;
+ }else if(format==='number'){
   q.answerType='number';
   q.answer=q.savedNumericAnswer??(isAnswerInteger(q.answer)?q.answer:'');
   delete q.savedNumericAnswer;
@@ -182,6 +189,15 @@ export function setAnswerFormat(q,format){
   q.options=Array.from({length:4},(_,i)=>({label:optionLabel(i),text:i?'':q.answer}));
   q.correctOption='A';
  }
+}
+// Older drafts used a separate question type and kept the free answer in q.answer.
+export function restoreQuestionDraft(q){
+ if(q.type==='point'){
+  q.type='simple';
+  delete q.savedAnswerFormat;
+  setAnswerFormat(q,'point');
+ }
+ orderOptionLabels(q);
 }
 export const setChoiceMode=(q,enabled)=>setAnswerFormat(q,enabled?'select':'text');
 
@@ -199,12 +215,12 @@ export function questionReadiness(q,r,media=new Map()){
  if(!Object.hasOwn(questionTypes,questionType(q)))typeErrors.push({message:'неподдерживаемый тип вопроса',detail:'Выберите поддерживаемый тип вопроса'});
  if(r.type==='final'&&questionType(q)!=='simple')typeErrors.push({message:'для финала нужен вопрос со скрытыми ставками, без аукциона и кота',detail:'В финале используются скрытые ставки всех игроков'});
  if(questionType(q)==='bagcat'){const error=catSettingsError(catSettings(q));if(error)typeErrors.push({message:error,detail:error});}
- const optionProblem=optionError(q)||numericAnswerError(q);
+ const optionProblem=pointAnswerError(q)||optionError(q)||numericAnswerError(q);
  const answerErrors=answers===0?[{message:'нет шага «Игроки отвечают»',detail:'Добавьте событие ответа игроков'}]:answers>1?[{message:'повторные попытки с подсказками пока не поддерживаются: SIGame раскрывает ответ после первого таймера',detail:'Оставьте одно событие ответа игроков'}]:[];
  return [
   check('content','Есть содержимое вопроса до ответа игроков',q.steps.slice(0,split<0?undefined:split).some(s=>s.type==='text'?s.value.trim():s.mediaId)?[]:[{message:'нет содержимого вопроса',detail:'Добавьте текст или медиа перед ответом игроков'}]),
   check('answer-event','Добавлено одно событие ответа игроков',answerErrors),
-  check('answer','Указан правильный ответ',optionProblem?[{message:optionProblem,detail:optionProblem}]:q.answer.trim()?[]:[{message:'нет правильного ответа',detail:'Заполните поле «Правильный ответ»'}]),
+  check('answer','Указан правильный ответ',optionProblem?[{message:optionProblem,detail:optionProblem}]:q.answerType==='point'||q.answer.trim()?[]:[{message:'нет правильного ответа',detail:'Заполните поле «Правильный ответ»'}]),
   check('events','Все события заполнены, файлы загружены',eventErrors),
   check('reveal','Настроено раскрытие ответа',customRevealError(q)?[{message:customRevealError(q),detail:customRevealError(q)}]:[]),
   check('type','Выбран подходящий тип вопроса',typeErrors),

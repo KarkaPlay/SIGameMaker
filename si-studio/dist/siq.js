@@ -1,3 +1,4 @@
+import {pointAnswerError,pointValue,readPoint} from './point.js';
 import {revealMode,expandCaptions,captionRecords,restoreCaptions} from './scenario.js';
 import {pricingMetadata,restorePricing} from './pricing.js';
 import {zipSync,unzipSync,strToU8,strFromU8} from './vendor/fflate.js';
@@ -10,6 +11,10 @@ const filename=s=>`${s.mediaId}.${(s.filename?.split('.').pop()||'bin').replace(
 const duration=n=>[Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(v=>String(v).padStart(2,'0')).join(':');
 function item(s){return `<item type="${s.type}"${s.mediaId?' isRef="True"':''}${s.placement?` placement="${escapeXML(s.placement)}"`:''}${s.duration?` duration="${duration(s.duration)}"`:''} waitForFinish="${s.wait===false?'False':'True'}">${escapeXML(s.mediaId?filename(s):s.value)}</item>`;}
 function answerParams(q){
+ if(q.answerType==='point'){
+  const error=pointAnswerError(q);if(error)throw Error(error);
+  return `<param name="answerType">point</param><param name="answerDeviation">${q.pointDeviation}</param>`;
+ }
  if(answerFormat(q)==='number'){
   const error=numericAnswerError(q);if(error)throw Error(error);
   return '<param name="answerType">number</param><param name="answerDeviation">'+Number(q.answerDeviation)+'</param>';
@@ -24,16 +29,21 @@ function readAnswerFormat(q,params,answers,readItem){
  const deviation=params.find(p=>p.getAttribute('name')==='answerDeviation');
  const isRef=p=>!['false','0',''].includes((p.getAttribute('isRef')||'').toLowerCase());
  if(kind&&(kind.children.length||isRef(kind)||!['simple',''].includes(kind.getAttribute('type')||'')))throw Error('Некорректный параметр answerType.');
+ if(deviation&&(deviation.children.length||isRef(deviation)||!['simple',''].includes(deviation.getAttribute('type')||'')))throw Error('Некорректный параметр answerDeviation.');
+ if(txt(kind)==='point'){
+  if(group||answers.length!==1||q.wrong)throw Error('Для указания точки нужен один ответ без списков и вариантов.');
+  readPoint(q,answers[0],deviation?txt(deviation):'0');
+  return;
+ }
  if(txt(kind)==='number'){
   if(group||answers.length!==1||q.wrong)throw Error('Для числового ответа нужно одно число без вариантов и дополнительных списков ответов.');
-  if(deviation&&(deviation.children.length||isRef(deviation)||!['simple',''].includes(deviation.getAttribute('type')||'')))throw Error('Некорректный параметр answerDeviation.');
   q.answerType='number';
   q.answerDeviation=deviation?txt(deviation).trim():'0';
   const error=numericAnswerError(q);if(error)throw Error(error);
   q.answer=String(Number(q.answer));q.answerDeviation=String(Number(q.answerDeviation));
   return;
  }
- if(deviation)throw Error('Погрешность поддерживается только для числового ответа.');
+ if(deviation)throw Error('Погрешность доступна для числового ответа и указания точки.');
  if(!group&&(!kind||txt(kind)==='text'))return;
  if(txt(kind)!=='select'||group?.getAttribute('type')!=='group'||isRef(group))throw Error('Для выбора нужны answerType=select и группа answerOptions.');
  const options=Array.from(group.children,entry=>{
@@ -58,7 +68,7 @@ function questionInfoXML(q){
  if(!q.info||Object.hasOwn(info,'showmanComments')||q.comment!==(info.comments||''))info.showmanComments=q.comment;
  return infoXML(info);
 }
-export function contentXML(p){const orderError=roundOrderError(p.rounds);if(orderError)throw Error(orderError);for(const r of p.rounds)for(const t of r.themes)for(const q of t.questions)if(r.type!=='final'&&!validQuestionPrice(q.price))throw Error('Укажите целую стоимость от 0 до 2147483647.');for(const r of p.rounds){const error=interludeRoundError(r);if(error)throw Error(error);}for(const r of p.rounds)if(r.type==='final'){const error=finalRoundError(r);if(error)throw Error(error);}return `<?xml version="1.0" encoding="utf-8"?><package xmlns="${ns}" name="${escapeXML(p.name)}" version="5" id="${escapeXML(p.id)}" date="${new Date().toLocaleDateString('ru-RU',{timeZone:'Asia/Yerevan'})}" difficulty="${p.difficulty}" language="${escapeXML(p.language)}" generator="SIGameMaker"><info><authors>${p.author?tag('author',p.author):''}</authors>${tag('comments',p.description)}</info><rounds>${p.rounds.map(r=>`<round name="${escapeXML(r.name)}" type="${r.type==='interlude'?'standard':r.type}">${infoXML(r.info)}<themes>${r.themes.map(t=>`<theme name="${escapeXML(t.name)}">${infoXML(t.info)}<questions>${t.questions.map(q=>{const type=questionType(q);const revealError=customRevealError(q);if(revealError)throw Error(revealError);if(!Object.hasOwn(questionTypes,type))throw Error('Неподдерживаемый тип вопроса: '+type);if(q.steps.filter(s=>s.type==='answer').length>1)throw Error('Повторные попытки с подсказками пока не поддерживаются: SIGame раскрывает ответ после первого таймера');const marker=q.steps.findIndex(s=>s.type==='answer');const before=q.steps.slice(0,marker<0?undefined:marker).filter(s=>s.type!=='answer');const after=marker<0?[]:q.steps.slice(marker+1).filter(s=>s.type!=='answer');return `<question price="${r.type==='final'?0:q.price}"${r.type==='final'?'':` type="${type==='bagcat'?(catSettings(q).showBeforeTransfer?'secretPublicPrice':'secret'):type}"`}>${questionInfoXML(q)}<params>${catParams(q)}${answerParams(q)}${type==='forAll'&&q.completionMode==='firstCorrect'?'<param name="completionMode">firstCorrect</param>':''}<param name="question" type="content">${expandCaptions(before).map(item).join('')}</param>${q.steps.find(s=>s.type==='answer')?.duration?`<param name="answerDuration">${q.steps.find(s=>s.type==='answer').duration}</param>`:''}${revealMode(q)==='custom'?`<param name="answer" type="content">${expandCaptions(after).map(item).join('')}</param>`:''}</params><right>${q.options?tag('answer',q.correctOption):answerFormat(q)==='number'?tag('answer',Number(q.answer)):[q.answer,...q.alternatives.split('\n')].filter(a=>a.trim()).map(a=>tag('answer',a.trim())).join('')}</right>${answerFormat(q)==='text'&&q.wrong?`<wrong>${q.wrong.split('\n').filter(a=>a.trim()).map(a=>tag('answer',a.trim())).join('')}</wrong>`:''}</question>`;}).join('')}</questions></theme>`).join('')}</themes></round>`).join('')}</rounds></package>`;}
+export function contentXML(p){const orderError=roundOrderError(p.rounds);if(orderError)throw Error(orderError);for(const r of p.rounds)for(const t of r.themes)for(const q of t.questions)if(r.type!=='final'&&!validQuestionPrice(q.price))throw Error('Укажите целую стоимость от 0 до 2147483647.');for(const r of p.rounds){const error=interludeRoundError(r);if(error)throw Error(error);}for(const r of p.rounds)if(r.type==='final'){const error=finalRoundError(r);if(error)throw Error(error);}return `<?xml version="1.0" encoding="utf-8"?><package xmlns="${ns}" name="${escapeXML(p.name)}" version="5" id="${escapeXML(p.id)}" date="${new Date().toLocaleDateString('ru-RU',{timeZone:'Asia/Yerevan'})}" difficulty="${p.difficulty}" language="${escapeXML(p.language)}" generator="SIGameMaker"><info><authors>${p.author?tag('author',p.author):''}</authors>${tag('comments',p.description)}</info><rounds>${p.rounds.map(r=>`<round name="${escapeXML(r.name)}" type="${r.type==='interlude'?'standard':r.type}">${infoXML(r.info)}<themes>${r.themes.map(t=>`<theme name="${escapeXML(t.name)}">${infoXML(t.info)}<questions>${t.questions.map(q=>{const type=questionType(q);const revealError=customRevealError(q);if(revealError)throw Error(revealError);if(!Object.hasOwn(questionTypes,type))throw Error('Неподдерживаемый тип вопроса: '+type);if(q.steps.filter(s=>s.type==='answer').length>1)throw Error('Повторные попытки с подсказками пока не поддерживаются: SIGame раскрывает ответ после первого таймера');const marker=q.steps.findIndex(s=>s.type==='answer');const before=q.steps.slice(0,marker<0?undefined:marker).filter(s=>s.type!=='answer');const after=marker<0?[]:q.steps.slice(marker+1).filter(s=>s.type!=='answer');return `<question price="${r.type==='final'?0:q.price}"${r.type==='final'?'':` type="${type==='bagcat'?(catSettings(q).showBeforeTransfer?'secretPublicPrice':'secret'):type}"`}>${questionInfoXML(q)}<params>${catParams(q)}${answerParams(q)}${type==='forAll'&&q.completionMode==='firstCorrect'?'<param name="completionMode">firstCorrect</param>':''}<param name="question" type="content">${expandCaptions(before,q.answerType==='point').map(item).join('')}</param>${q.steps.find(s=>s.type==='answer')?.duration?`<param name="answerDuration">${q.steps.find(s=>s.type==='answer').duration}</param>`:''}${revealMode(q)==='custom'?`<param name="answer" type="content">${expandCaptions(after).map(item).join('')}</param>`:''}</params><right>${q.answerType==='point'?tag('answer',pointValue(q)):q.options?tag('answer',q.correctOption):answerFormat(q)==='number'?tag('answer',Number(q.answer)):[q.answer,...q.alternatives.split('\n')].filter(a=>a.trim()).map(a=>tag('answer',a.trim())).join('')}</right>${answerFormat(q)==='text'&&q.wrong?`<wrong>${q.wrong.split('\n').filter(a=>a.trim()).map(a=>tag('answer',a.trim())).join('')}</wrong>`:''}</question>`;}).join('')}</questions></theme>`).join('')}</themes></round>`).join('')}</rounds></package>`;}
 const archiveLimit=250*1024*1024,xmlLimit=16*1024*1024;
 // Some browsers append duplicate counters after unfamiliar extensions.
 export function siqFilename(name,now=new Date()){
@@ -213,7 +223,6 @@ export function importSIQ(bytes,decisions={}){
     const q={id:uid(),type,price:Number(qe.getAttribute('price'))||0,answer:answers[0]||'',alternatives:answers.slice(1).join('\n'),wrong:children(child(qe,'wrong'),'answer').map(txt).join('\n'),comment:questionInfo?.showmanComments??questionInfo?.comments??'',source:(questionInfo?.sources||[]).join('\n'),...(questionInfo?{info:questionInfo}:{}),steps:[]};
     const params=children(child(qe,'params'),'param'),seen=new Set();
     for(const param of params){const name=param.getAttribute('name');if(seen.has(name))report(location,`Параметр «${name}» задан несколько раз.`,'duplicate-param');seen.add(name);if(!['question','answer','answerDuration',...(version===5?['answerType','answerOptions','answerDeviation']:[]),...(type==='forAll'?['completionMode']:[]),...(type==='bagcat'?['theme','price','selectionMode']:[])].includes(name))report(location,`Параметр вопроса «${name||'без имени'}» (тип «${param.getAttribute('type')||'simple'}») пока не поддерживается.`,'question-param');}
-    if(version===5)attempt(location,()=>readAnswerFormat(q,params,answers,readItem));
     if(type==='forAll'){
      const name='completionMode',expected='firstCorrect',param=params.find(el=>el.getAttribute('name')===name);
      if(param){
@@ -239,6 +248,7 @@ export function importSIQ(bytes,decisions={}){
      if(ap)readContent(ap,'answer');
      if(!q.steps.some(s=>s.type==='answer'))q.steps.push(step('answer'));
     }
+    if(version===5)attempt(location,()=>readAnswerFormat(q,params,answers,readItem));
     if(q.steps.filter(s=>s.type==='answer').length>1)report(location,'В сценарии несколько маркеров ответа. Повторные окна ответа пока не поддерживаются.','answer-markers');
     const timer=params.find(x=>x.getAttribute('name')==='answerDuration');if(timer){const value=txt(timer).trim();if(timer.children.length||!['simple',null,''].includes(timer.getAttribute('type'))||!/^\d+$/.test(value)||Number(value)>35999)report(location,`Некорректное время на ответ «${value}»: нужно целое число секунд от 0 до 35999.`,'answer-duration');else q.steps.find(s=>s.type==='answer').duration=Number(value);}
     if(repairFinalOther)repairs.push({location,fromType:qt,toType:'simple',reason:'Применены обычные правила финального раунда: нет собственного сценария или особых параметров.'});
