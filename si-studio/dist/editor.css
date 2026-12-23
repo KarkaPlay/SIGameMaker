@@ -658,7 +658,7 @@ button.studio-pack-name{max-width:420px}
 
 .studio-settings-popover #settings-form[data-type="pack"]>.dialog-footer{margin-top:24px}
 
-.studio-auction-switch{width:340px}
+.studio-auction-switch,.studio-all-switch{width:340px}
 
 /* The library follows the package hierarchy: rounds, then themes, then files. */
 .library-view-switch{width:180px;flex-shrink:0;margin-left:auto}
@@ -708,6 +708,10 @@ dialog.library-usage-dialog::backdrop{background:transparent;backdrop-filter:non
 .studio-final-question-heading .studio-final-theme-title:focus{background:#fff;border-color:#8aa6e9}
 
 /* No-risk questions keep their nominal price and completion indicator. */
+.studio-question-cell.studio-question-all{padding-top:20px;padding-bottom:8px;border-color:#89d6ff99}
+.studio-question-all:not([aria-current]){background:#89d6ff14}
+.studio-question-all .studio-question-kind{color:#a7e1ff}
+.studio-question-all[aria-current] .studio-question-kind{color:#2664a7}
 .studio-question-cell.studio-question-no-risk{padding-top:20px;padding-bottom:8px;border-color:#93d7cd99}
 .studio-question-no-risk:not([aria-current]){background:#93d7cd14}
 .studio-question-no-risk .studio-question-kind{color:#a7e4db}

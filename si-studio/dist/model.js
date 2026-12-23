@@ -2,11 +2,11 @@ export const uid=()=>crypto.randomUUID();
 export const kinds={text:['Текст на экране','T'],replic:['Слово ведущего','❝'],image:['Изображение','▧'],audio:['Аудио','♫'],video:['Видео','▷'],answer:['Игроки отвечают','⌁']};
 // Replicas retain the native text placement, including imported SIQ 4 oral/say.
 export const stepKind=st=>st.type==='text'&&st.placement==='replic'?'replic':st.type;
-export const questionTypes={simple:'Обычный вопрос',stake:'Вопрос-аукцион',stakeAll:'Скрытые ставки всех игроков',bagcat:'Кот в мешке',noRisk:'Без риска'};
+export const questionTypes={simple:'Обычный вопрос',forAll:'Отвечают все',stake:'Вопрос-аукцион',stakeAll:'Скрытые ставки всех игроков',bagcat:'Кот в мешке',noRisk:'Без риска'};
 export const questionType=q=>q.type===undefined?'simple':q.type;
 export const isAuction=q=>['stake','stakeAll'].includes(questionType(q));
 export const auctionLabel=q=>questionType(q)==='stakeAll'?'Скрытые ставки':'Аукцион';
-export const answerLabel=(q,r)=>r?.type==='final'?'Финалисты отвечают':questionType(q)==='stakeAll'?'Все игроки отвечают письменно':questionType(q)==='stake'?'Победитель аукциона отвечает':questionType(q)==='bagcat'?'Получатель кота отвечает':questionType(q)==='noRisk'?'Выбравший вопрос отвечает':'Игроки отвечают';
+export const answerLabel=(q,r)=>r?.type==='final'?'Финалисты отвечают':['stakeAll','forAll'].includes(questionType(q))?'Все игроки отвечают письменно':questionType(q)==='stake'?'Победитель аукциона отвечает':questionType(q)==='bagcat'?'Получатель кота отвечает':questionType(q)==='noRisk'?'Выбравший вопрос отвечает':'Игроки отвечают';
 export const catSettings=q=>q.cat??{theme:'',selectionMode:'exceptCurrent',price:{minimum:0,maximum:0,step:0}};
 export function catSettingsError(cat){
  if(!cat||typeof cat.theme!=='string'||!['any','exceptCurrent'].includes(cat.selectionMode))return 'Проверьте тему и правило передачи кота';

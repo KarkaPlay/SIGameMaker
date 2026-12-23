@@ -4,6 +4,8 @@ import {questionType,catSettings,kinds,stepKind,stepSummary,answerLabel} from '.
 // Each stage has a deterministic local animation, with snapshots for back/restart.
 export function createPreviewDemo(q,round,theme){
  const type=round.type==='final'?'stakeAll':questionType(q),nominal=Math.max(0,Number(q.price)||0),base=Math.max(1000,nominal*10),right=q.answer.trim()||'Ответ не указан';
+ const race=type==='forAll'&&q.completionMode==='firstCorrect';
+ const collectAll=type==='stakeAll'||(type==='forAll'&&!race);
  let players=Array.from({length:3},(_,i)=>({name:`Игрок ${i+1}`,score:base+i*500,hidden:false})),price=nominal,recipient=1;
  const frames=[],bids=[Math.max(1,nominal),Math.max(1,nominal)+100,Math.max(1,nominal)+200];
  const snapshot=()=>structuredClone(players);
@@ -25,6 +27,8 @@ export function createPreviewDemo(q,round,theme){
   popup(transfer,0,recipient===0?'Оставляю себе':'Передаю Игроку 2');clear(transfer);popup(transfer,recipient,'Вопрос мой');clear(transfer);
   add('Тема кота',{kind:'bagcat',scene:cat.theme||theme.name});const cost=add(p.maximum!==0&&p.minimum===p.maximum?'Стоимость кота':'Выбор стоимости',{kind:'bagcat',scene:cat.theme||theme.name});
   popup(cost,recipient,p.maximum!==0&&p.minimum===p.maximum?`Стоимость ${price}`:`Выбираю ${price}`);clear(cost);
+ }else if(type==='forAll'){
+  add('Отвечают все',{scene:race?'Кто первым ответит верно?':'Каждый пишет свой ответ. Ставок нет.',summary:'Отвечают все',symbol:'✎'});
  }else if(type==='noRisk'){
   price=nominal*2;recipient=0;add('Без риска',{scene:`Верный ответ: +${price}. Ошибка: без потери очков.`,summary:'Отвечает выбравший вопрос',symbol:'♡'});
  }else if(type==='stake'){
@@ -41,16 +45,18 @@ export function createPreviewDemo(q,round,theme){
  const think=fraction=>answer.events.push({duration:duration*1000*fraction,clock:true,players:snapshot()});
  if(type==='simple'){
   think(.3);judge(answer,0,false,price);think(.3);judge(answer,1,true,price);
- }else if(type==='stakeAll'){
+ }else if(race){
+  think(.4);popup(answer,1,'Ответ записан',450);clear(answer);judge(answer,1,true,price);
+ }else if(collectAll){
   think(.7);for(let i=0;i<3;i++){popup(answer,i,'Ответ записан',450);clear(answer);}think(.3);
  }else{think(.5);judge(answer,type==='stake'?1:recipient,true,price);}
  if(revealMode(q)==='standard'){
-  const reveal=add('Показать правильный ответ',{kind:'answer',symbol:'✓',summary:right,scene:right,reveal:true,autoAdvance:type==='stakeAll'});if(type==='stakeAll')reveal.events.push({duration:1400,players:snapshot()});
+  const reveal=add('Показать правильный ответ',{kind:'answer',symbol:'✓',summary:right,scene:right,reveal:true,autoAdvance:collectAll});if(collectAll)reveal.events.push({duration:1400,players:snapshot()});
  }else{
-  for(let i=split+1;i<q.steps.length;i++)contentFrame(i,{reveal:true,autoAdvance:type==='stakeAll'&&i===q.steps.length-1});
+  for(let i=split+1;i<q.steps.length;i++)contentFrame(i,{reveal:true,autoAdvance:collectAll&&i===q.steps.length-1});
  }
- if(type==='stakeAll'){
-  const check=add('Проверка ответов',{scene:'Проверка ответов игроков',reveal:true,autoAdvance:true});for(let i=0;i<3;i++)judge(check,i,i!==1,bids[i]);
+ if(collectAll){
+  const check=add('Проверка ответов',{scene:'Проверка ответов игроков',reveal:true,autoAdvance:true});for(let i=0;i<3;i++)judge(check,i,i!==1,type==='stakeAll'?bids[i]:price);
  }
  add('Возврат к игровому полю',{kind:'board',board:'return',summary:'Игра продолжается',finished:true});
  return {questionId:q.id,frames};

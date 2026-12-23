@@ -85,3 +85,15 @@ test('no-risk demo gives only the chooser twice the nominal price and keeps the 
  assert.equal(answer.title,'Выбравший вопрос отвечает');assert.deepEqual(verdicts.map(e=>[e.popup.player,e.popup.delta]),[[0,'+400']]);
  assert.deepEqual(frames.at(-1).players.map(p=>p.score),[2400,2500,3000]);assert.deepEqual(q,before);
 });
+
+test('forAll collects three independent answers without stakes or ends on the first correct one',()=>{
+ const {q,round,theme}=fixture('forAll');
+ for(const race of [false,true]){
+  if(race)q.completionMode='firstCorrect';
+  const frames=createPreviewDemo(q,round,theme).frames;
+  assert.ok(!frames.some(f=>f.kind==='stake'||f.players.some(p=>p.hidden)));
+  assert.equal(frames.find(f=>f.answerWindow).title,'Все игроки отвечают письменно');
+  assert.equal(frames.flatMap(f=>f.events).filter(e=>e.popup?.text==='Ответ записан').length,race?1:3);
+  assert.deepEqual(frames.at(-1).players.map(p=>p.score),race?[2000,2700,3000]:[2200,2300,3200]);
+ }
+});

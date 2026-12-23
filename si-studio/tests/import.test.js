@@ -94,3 +94,26 @@ test('SIQ 5 no-risk round-trips nominal price, timer, metadata and embedded reve
  assert.deepEqual([...new Uint8Array(await result.media.get(copy.steps[2].mediaId).arrayBuffer())],[2,4,6]);
  const again=first(importSIQ(await exportSIQ(result.pack,result.media)));assert.equal(again.type,'noRisk');assert.equal(again.price,350);assert.equal(again.steps[1].duration,18);assert.deepEqual(q,before);
 });
+
+test('forAll preserves both scoring modes, media, timer and answer variants in SIQ 5',async()=>{
+ const p=initial(),[q,race]=p.rounds[0].themes[0].questions,media=new Map([['a',new Blob(['audio bytes'])]]);
+ q.type=race.type='forAll';race.completionMode='firstCorrect';
+ q.steps[1].duration=22;q.alternatives='Ещё ответ';q.steps.unshift({type:'audio',filename:'звук.mp3',mediaId:'a',duration:3,wait:true});
+ const xml=contentXML(p),file=join(mkdtempSync(join(tmpdir(),'si-all-')),'all.xml');
+ assert.equal(xml.match(/type="forAll"/g).length,2);
+ assert.equal(xml.match(/<param name="completionMode">firstCorrect<\/param>/g).length,1);
+ writeFileSync(file,xml);execFileSync('xmllint',['--noout','--schema','docs/siq_5.xsd',file]);
+ const result=importSIQ(await exportSIQ(p,media)),[a,b]=result.pack.rounds[0].themes[0].questions;
+ assert.equal(a.type,'forAll');assert.equal(a.completionMode,undefined);assert.equal(a.steps[2].duration,22);
+ assert.equal(a.price,q.price);assert.equal(a.alternatives,q.alternatives);assert.equal(await result.media.get(a.steps[0].mediaId).text(),'audio bytes');
+ assert.equal(b.type,'forAll');assert.equal(b.completionMode,'firstCorrect');
+ race.type='simple';assert.doesNotMatch(contentXML(p),/completionMode/);
+});
+test('forAll rejects unsupported answer rules and legacy names, accepts explicit text',()=>{
+ const p=initial();first({pack:p}).type='forAll';
+ const xml=contentXML(p),withParam=param=>archive(xml.replace('<params>','<params>'+param));
+ assert.equal(first(importSIQ(withParam('<param name="answerType">text</param>'))).type,'forAll');
+ for(const param of ['<param name="answerType">select</param>','<param name="completionMode">unknown</param>','<param name="completionMode" isRef="true">firstCorrect</param>'])failure(withParam(param));
+ failure(archive(legacy('<question price="200"><type name="forAll"/><scenario><atom>Q</atom></scenario></question>')));
+ assert.equal(first(importSIQ(archive(xml.replace('type="forAll"','type="forYourself"')))).type,'noRisk');
+});
