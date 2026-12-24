@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://sigamemaker.karkaplay.workers.dev">
+  <a href="https://sigamemaker.cc">
     <img src="si-studio/dist/assets/logo-horizontal.png" width="420" alt="SIGameMaker">
   </a>
 </p>
@@ -10,7 +10,7 @@
 
 Придумайте темы, добавьте вопросы с фотографиями, музыкой и видео — и скачайте готовый `.siq` для игры с друзьями. Можно начать с чистого листа, доработать существующий пак или собрать новый из двух любимых.
 
-**[Открыть редактор](https://sigamemaker.karkaplay.workers.dev)** · [Документация](si-studio/README.md) · [Сообщить об ошибке](https://github.com/KarkaPlay/SIGameMaker/issues)
+**[Открыть редактор](https://sigamemaker.cc)** · [Документация](si-studio/README.md) · [Сообщить об ошибке](https://github.com/KarkaPlay/SIGameMaker/issues)
 
 Без установки. Без регистрации. Полностью локально. На русском языке и с открытым исходным кодом.
 

@@ -16,7 +16,7 @@ function database(){
    const request=fn=>{const r={};queue.push(()=>{r.result=fn();r.onsuccess?.();});return r;};
    return {
     put(value,key){queue.push(()=>map.set(key,structuredClone(value)));},
-    delete(key){queue.push(()=>map.delete(key));},
+    delete(key){queue.push(()=>map.delete(key));},clear(){queue.push(()=>map.clear());},
     get:key=>request(()=>map.get(key)),getAllKeys:()=>request(()=>[...map.keys()]),getAll:()=>request(()=>[...map.values()]),
     openKeyCursor(){const keys=[...map.keys()],r={};let index=0;const advance=()=>queue.push(()=>{r.result=index<keys.length?{key:keys[index++],continue:advance}:null;r.onsuccess?.();});advance();return r;}
    };
@@ -130,4 +130,29 @@ test('a stale file picker is cancelled before writing, while moving the same ste
   if(!stale){q.steps.splice(q.steps.indexOf(image),1);q.steps.unshift(image);complete();}
   await task;assert.equal(writes,stale?0:1);assert.equal(saves,stale?0:1);assert.equal(image.mediaId,stale?undefined:'upload');
  }
+});
+
+test('migration reads both workspaces and commits selected replacements atomically',async()=>{
+ const fake=database(),old=globalThis.indexedDB;globalThis.indexedDB=fake.api;
+ try{
+  await storage.openDB();const previous=packWith('previous'),next=packWith('next');
+  await storage.putMedia('previous',new Blob(['old']));await storage.saveDraft(previous);
+  const previousMerge={pack:initial(false),media:new Map()};await storage.saveMergeDraft(previousMerge);
+  const snapshot={current:next,merge:{pack:initial(false),media:new Map()},media:new Map([['next',new Blob(['new'])]])};
+  const before=await storage.readMigrationSnapshot();assert.deepEqual(before.current,previous);assert.deepEqual(before.merge,previousMerge);
+  fake.abort();await assert.rejects(storage.writeMigrationSnapshot(snapshot,{current:true,merge:true}),/Quota/);
+  assert.deepEqual(await storage.readMigrationSnapshot(),before);
+  await storage.writeMigrationSnapshot(snapshot,{current:false,merge:true});
+  assert.deepEqual((await storage.readMigrationSnapshot()).current,previous);
+  assert.deepEqual(await storage.getMergeDraft(),snapshot.merge);
+  await storage.writeMigrationSnapshot(snapshot,{current:true});
+  assert.deepEqual(await storage.readMigrationSnapshot(),snapshot);
+ }finally{globalThis.indexedDB=old;}
+});
+test('migration refuses a busy workspace instead of waiting indefinitely',{skip:!globalThis.navigator?.locks},async()=>{
+ const release=await storage.acquireWorkspace();
+ try{await assert.rejects(storage.acquireWorkspace({ifAvailable:true}),/Закройте/);}
+ finally{release();}
+ await nextTurn();
+ const second=await storage.acquireWorkspace({ifAvailable:true});second();
 });

@@ -1,3 +1,4 @@
+import {migrationSource} from './migration-model.js';
 const escape=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const feedbackMailto='mailto:c1e2r3g@gmail.com?subject='+encodeURIComponent('Предложение по SIGameMaker')+'&body='+encodeURIComponent('Здравствуйте!\r\n\r\nХочу предложить улучшение для SIGameMaker:\r\n\r\n');
 const paths={mail:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/>',plus:'<path d="M12 5v14M5 12h14"/>',folder:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10H3z"/><path d="M12 16v-5m-2 2 2-2 2 2"/>',merge:'<rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="3" width="6" height="6" rx="1"/><path d="M6 12v3h12v-3M12 15v6m-3-3 3 3 3-3"/>',arrow:'<path d="M5 12h14m-6-6 6 6-6 6"/>',diagonal:'<path d="M7 17 17 7M7 7h10v10"/>',storage:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 14h18m-4 2h1"/>'};
@@ -9,7 +10,7 @@ export function welcomeHTML(pack,hasDraft,storageOK){
  const name=escape(pack?.name)||'Без названия';
  return `<div class="welcome-page">
  <div class="welcome-drop-overlay" aria-hidden="true"><div><strong>Отпустите .siq, чтобы открыть пак</strong><span>Он откроется сразу в редакторе</span></div></div>
- <header class="welcome-header"><a class="brand" href="./" aria-label="SIGameMaker"><img class="brand-logo" src="./assets/logo-horizontal.png" alt="SIGameMaker"></a><span class="welcome-header-note">Для ваших хороших вечеров</span></header>
+ <header class="welcome-header"><a class="brand" href="./" aria-label="SIGameMaker"><img class="brand-logo" src="./assets/logo-horizontal.png" alt="SIGameMaker"></a>${migrationSource(globalThis.location?.origin)?'<a class="welcome-migration" href="./migration/">Перенести черновики со старого сайта</a>':'<span class="welcome-header-note">Для ваших хороших вечеров</span>'}</header>
  <main class="welcome-main">
   <section class="welcome-hero" aria-labelledby="welcome-title"><div class="welcome-copy"><p class="welcome-eyebrow">ВАША КОМПАНИЯ. ВАШИ ВОПРОСЫ.</p><h1 id="welcome-title">Соберите свою игру<span>.</span></h1><p class="welcome-intro">Любимые темы, неожиданные вопросы<br>и вечер, который захочется повторить.</p></div>
    <div class="welcome-art" aria-hidden="true"><div class="welcome-glow"></div><div class="welcome-board"><div class="welcome-board-heading">ВАША СЛЕДУЮЩАЯ ИГРА</div><div class="welcome-board-grid"><span>КИНО</span><span>МУЗЫКА</span><span>ОБО ВСЁМ</span>${[100,200,300].map(price=>`<b>${price}</b><b>${price}</b><b>${price}</b>`).join('')}</div></div><div class="welcome-gold">500</div><div class="welcome-chip">✦ &nbsp; Для своих</div></div>

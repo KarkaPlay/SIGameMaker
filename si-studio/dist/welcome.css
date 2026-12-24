@@ -195,3 +195,13 @@ html,body{min-width:1024px}
 }
 @media(prefers-reduced-motion:reduce){.import-review-dialog button{transition:none!important;transform:none!important}}
 @keyframes import-busy-spin{to{transform:rotate(360deg)}}
+
+.welcome-migration{font-size:14px;color:#526fa8}
+.welcome-migration:hover{text-decoration:underline}
+
+.legacy-move-dialog{width:min(690px,calc(100vw - 32px))}
+.legacy-move-copy{font-size:15px;line-height:1.65;color:#53647c}
+.legacy-move-address{font-size:18px;font-weight:600;color:#315cdb;margin-top:14px;overflow-wrap:anywhere}
+.legacy-move-status:not(:empty){font-size:14px;line-height:1.55;color:#53647c;background:#f1f5fc;padding:12px;border-radius:9px;margin-top:16px}
+.legacy-move-dialog [data-skip]{font-size:14px;color:#526fa8;padding:10px}
+.legacy-move-dialog [data-skip]:hover:not(:disabled){text-decoration:underline}

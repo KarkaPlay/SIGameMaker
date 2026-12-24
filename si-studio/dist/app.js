@@ -21,6 +21,7 @@ import {installRoundDrag,reorderRounds} from './round-drag.js';
 import {welcomeHTML,installWelcomeDrop} from './welcome.js';
 import {mountSetup} from './setup-ui.js';
 import {captureSetupHome} from './setup-entry-motion.js';
+import {planLegacyEntry,offerLegacyMove,tryAutomaticRecovery} from './legacy-move.js';
 document.querySelector('#app').innerHTML='<main class="loading" role="status"><div class="loading-copy"><h1>Открываем редактор…</h1><p>Если редактор уже открыт в другой вкладке, закройте её. Эта вкладка продолжит работу автоматически.</p></div></main>';
 try{await storage.acquireWorkspace();}catch(error){document.querySelector('#app').querySelector('p').textContent=error.message;await new Promise(()=>{});}
 const previewStageMotion=createPreviewStageMotion(),revealMotion=createRevealMotion(),panelMotion=createPanelMotion(),answerListMotion=createAnswerListMotion(),importMotion=createImportMotion();
@@ -918,7 +919,9 @@ async function enterEditor(){if(opening)return;opening=true;try{await loadMedia(
 function createPackForm(){setupEntryOrigin=$('[data-action="create-pack"]')?.getBoundingClientRect()||null;setupEntryScene=captureSetupHome($('.welcome-page'));if($('#dialog').open)closeDialog(true);screen='setup';render();window.scrollTo(0,0);}
 async function startPack(next,name){if(opening)return;opening=true;try{await loadMedia();if(hasDraft)snapshot();next.name=name;pack=next;for(const q of questions(pack))q.steps=ensureAnswerStep(q.steps);select(pack.rounds[0],pack.rounds[0]?.themes[0],pack.rounds[0]?.themes[0]?.questions[0]);closeDialog();screen='editor';changed();await importMotion.revealEditor($('#app'));}catch(err){toast(err.message);}finally{opening=false;}}
 async function openDemo(){if(hasDraft&&!confirm(`Открыть пример вместо черновика «${pack.name}»? Для отдельной копии сначала скачайте текущий пак. Замену можно отменить в редакторе.`))return;await startPack(initial(true),'Хороший вечер');}
-try{await storage.openDB();const draft=await storage.getDraft();hasDraft=!!draft;pack=draft||initial(false);if(draft)questions(pack).forEach(restoreQuestionDraft);}catch{pack=initial(false);storageOK=false;toast('Браузер не разрешил автосохранение. Скачивайте .siq для сохранения работы.');}if(storageOK)try{await storage.pruneMedia([pack]);}catch{storageOK=false;toast('Не удалось освободить место в браузере. Скачайте резервную копию пака.');}select(pack.rounds[0],pack.rounds[0]?.themes[0],pack.rounds[0]?.themes[0]?.questions[0]);render();
+try{await storage.openDB();const draft=await storage.getDraft();hasDraft=!!draft;pack=draft||initial(false);if(draft)questions(pack).forEach(restoreQuestionDraft);}catch{pack=initial(false);storageOK=false;toast('Браузер не разрешил автосохранение. Скачивайте .siq для сохранения работы.');}if(storageOK&&!hasDraft&&await tryAutomaticRecovery(storage,location.origin,location.search)){const recovered=await storage.getDraft();if(recovered){pack=recovered;hasDraft=true;questions(pack).forEach(restoreQuestionDraft);}toast('Черновики перенесены со старого адреса.');}const legacyEntry=storageOK?await planLegacyEntry(storage,location.origin,location.search):null;if(legacyEntry&&!legacyEntry.hasDrafts){location.replace(legacyEntry.target+'/');await new Promise(()=>{});}if(storageOK)try{await storage.pruneMedia([pack]);}catch{storageOK=false;toast('Не удалось освободить место в браузере. Скачайте резервную копию пака.');}select(pack.rounds[0],pack.rounds[0]?.themes[0],pack.rounds[0]?.themes[0]?.questions[0]);render();
+if(legacyEntry?.hasDrafts)offerLegacyMove({target:legacyEntry.target,storage});
+
 
 function fitText(el){
  if(!el.matches('#correct-answer,.studio-step-text'))return;

@@ -23,6 +23,6 @@ fi
 
 echo ""
 echo "Production успешно опубликован!"
-echo "https://sigamemaker.karkaplay.workers.dev"
+echo "https://sigamemaker.cc"
 
 read -r -p "Нажмите Enter для закрытия..."
