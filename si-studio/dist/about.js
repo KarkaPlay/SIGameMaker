@@ -1,3 +1,4 @@
+import './analytics.js';
 // This landing-page example is independent of the editor and its saved draft.
 const questions = [
   { title: 'Кино · 100', text: 'Как называется школа волшебства, в которой учился Гарри Поттер?', answer: 'Хогвартс' },

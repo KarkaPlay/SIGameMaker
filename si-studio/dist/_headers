@@ -19,7 +19,7 @@ https://preview-sigamemaker.karkaplay.workers.dev/migration/probe/*
 
 https://sigamemaker.cc/*
   ! Content-Security-Policy
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; frame-src https://sigamemaker.karkaplay.workers.dev; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://mc.yandex.ru https://yastatic.net; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https://mc.yandex.ru; media-src 'self' blob:; connect-src 'self' https://mc.yandex.ru; frame-src https://sigamemaker.karkaplay.workers.dev; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'
 
 https://sigamemaker.karkaplay.workers.dev/migration/probe/*
   ! X-Frame-Options

@@ -1,3 +1,4 @@
+import {trackGoal} from './analytics.js';
 import {numberField,syncNumberControls,nudgeNumber} from './number-control.js';
 import {previewBoardHTML,previewStageHTML,previewAvatar,mountPreviewShowman,createPreviewStageMotion,truncatePreviewSummaries} from './preview-view.js';
 import {createRevealMotion} from './reveal-motion.js';
@@ -626,7 +627,7 @@ function settings(type,id,anchor){
  if(type==='pack')editableSettingsTitle('pack',pack.name);
 }
 function showValidation(forExport=false){const list=issues(pack,media);if(!list.length){if(forExport)return download();toast('Пак готов к игре!');return;}dialog('Немного доработаем пак',`<p class="dialog-description">Перед экспортом исправьте ${list.length} замечаний.</p><div class="issues-list">${list.map(x=>`<button data-action="go-issue" data-round="${x.round||''}" data-theme="${x.theme||''}" data-id="${x.question||''}"><span>!</span>${e(x.message)} <b>›</b></button>`).join('')}</div>`);}
-async function download(){const b=$('[data-action="export"]');if(b)b.disabled=true;try{const bytes=await exportSIQ(pack,media),link=document.createElement('a'),href=URL.createObjectURL(new Blob([bytes],{type:'application/zip'}));link.href=href;link.download=siqFilename(pack.name);link.click();setTimeout(()=>URL.revokeObjectURL(href),10000);toast('Пак .siq готов. Загрузите его в SIGame.');return true;}catch(err){toast(err.message);return false;}finally{if(b)b.disabled=false;}}
+async function download(){const b=$('[data-action="export"]');if(b)b.disabled=true;try{const bytes=await exportSIQ(pack,media),link=document.createElement('a'),href=URL.createObjectURL(new Blob([bytes],{type:'application/zip'}));link.href=href;link.download=siqFilename(pack.name);link.click();setTimeout(()=>URL.revokeObjectURL(href),10000);toast('Пак .siq готов. Загрузите его в SIGame.');trackGoal('pack_export');return true;}catch(err){toast(err.message);return false;}finally{if(b)b.disabled=false;}}
 function pointPreviewHTML(q){
  const image=pointImage(q);
  if(pointAnswerError(q)||!media.has(image?.mediaId))return `<p>${e(pointAnswerError(q)||'Загрузите изображение для указания точки')}</p>`;
@@ -883,7 +884,7 @@ async function finishImport(session,state){
  if($('#dialog').classList.contains('import-review-dialog')){await closeDialog();if(pendingImport!==session)return;}
  snapshot();pack=result.pack;for(const q of questions(pack))q.steps=ensureAnswerStep(q.steps);
  for(const [id,blob]of result.media)media.set(id,blob);
- select(pack.rounds[0],pack.rounds[0]?.themes[0],pack.rounds[0]?.themes[0]?.questions[0]);screen='editor';pendingImport=null;closeDialog();changed();await importMotion.revealEditor($('#app'));toast(session.edited?'Ошибки импорта устранены. Пак открыт.':'Пак открыт');
+ select(pack.rounds[0],pack.rounds[0]?.themes[0],pack.rounds[0]?.themes[0]?.questions[0]);screen='editor';pendingImport=null;closeDialog();changed();await importMotion.revealEditor($('#app'));toast(session.edited?'Ошибки импорта устранены. Пак открыт.':'Пак открыт');trackGoal('pack_import');
  }finally{for(const id of result.media.keys())pendingMedia.delete(id);}
 }
 async function resolveImportIssue(button,action){
@@ -915,10 +916,10 @@ installWelcomeDrop({enabled:()=>screen==='home'&&!$('#dialog').open&&!importingP
 window.addEventListener('beforeunload',ev=>{if(!storageOK||saveRevision>savedRevision){ev.preventDefault();ev.returnValue='';}});
 async function loadMedia(){if(mediaLoaded)return;if(!storageOK&&!hasDraft){mediaLoaded=true;return;}try{media=await storage.getMedia();mediaLoaded=true;}catch{storageOK=false;toast('Не удалось загрузить медиа из браузера.');throw Error('Не удалось восстановить медиафайлы черновика.');}}
 function ensurePackAnswers(){let repaired=false;for(const q of questions(pack)){const next=ensureAnswerStep(q.steps);if(next!==q.steps){if(!repaired)snapshot();repaired=true;q.steps=next;}}return repaired;}
-async function enterEditor(){if(opening)return;opening=true;try{await loadMedia();const repaired=ensurePackAnswers();screen='editor';if(repaired)changed();else render();await importMotion.revealEditor($('#app'));}catch(err){toast(err.message);}finally{opening=false;}}
+async function enterEditor(){if(opening)return;opening=true;try{await loadMedia();const repaired=ensurePackAnswers();screen='editor';if(repaired)changed();else render();await importMotion.revealEditor($('#app'));trackGoal('draft_resume');}catch(err){toast(err.message);}finally{opening=false;}}
 function createPackForm(){setupEntryOrigin=$('[data-action="create-pack"]')?.getBoundingClientRect()||null;setupEntryScene=captureSetupHome($('.welcome-page'));if($('#dialog').open)closeDialog(true);screen='setup';render();window.scrollTo(0,0);}
-async function startPack(next,name){if(opening)return;opening=true;try{await loadMedia();if(hasDraft)snapshot();next.name=name;pack=next;for(const q of questions(pack))q.steps=ensureAnswerStep(q.steps);select(pack.rounds[0],pack.rounds[0]?.themes[0],pack.rounds[0]?.themes[0]?.questions[0]);closeDialog();screen='editor';changed();await importMotion.revealEditor($('#app'));}catch(err){toast(err.message);}finally{opening=false;}}
-async function openDemo(){if(hasDraft&&!confirm(`Открыть пример вместо черновика «${pack.name}»? Для отдельной копии сначала скачайте текущий пак. Замену можно отменить в редакторе.`))return;await startPack(initial(true),'Хороший вечер');}
+async function startPack(next,name,isDemo=false){if(opening)return;opening=true;try{await loadMedia();if(hasDraft)snapshot();next.name=name;pack=next;for(const q of questions(pack))q.steps=ensureAnswerStep(q.steps);select(pack.rounds[0],pack.rounds[0]?.themes[0],pack.rounds[0]?.themes[0]?.questions[0]);closeDialog();screen='editor';changed();await importMotion.revealEditor($('#app'));if(!isDemo)trackGoal('pack_create');}catch(err){toast(err.message);}finally{opening=false;}}
+async function openDemo(){if(hasDraft&&!confirm(`Открыть пример вместо черновика «${pack.name}»? Для отдельной копии сначала скачайте текущий пак. Замену можно отменить в редакторе.`))return;await startPack(initial(true),'Хороший вечер',true);}
 try{await storage.openDB();const draft=await storage.getDraft();hasDraft=!!draft;pack=draft||initial(false);if(draft)questions(pack).forEach(restoreQuestionDraft);}catch{pack=initial(false);storageOK=false;toast('Браузер не разрешил автосохранение. Скачивайте .siq для сохранения работы.');}if(storageOK&&!hasDraft&&await tryAutomaticRecovery(storage,location.origin,location.search)){const recovered=await storage.getDraft();if(recovered){pack=recovered;hasDraft=true;questions(pack).forEach(restoreQuestionDraft);}toast('Черновики перенесены со старого адреса.');}const legacyEntry=storageOK?await planLegacyEntry(storage,location.origin,location.search):null;if(legacyEntry&&!legacyEntry.hasDrafts){location.replace(legacyEntry.target+'/');await new Promise(()=>{});}if(storageOK)try{await storage.pruneMedia([pack]);}catch{storageOK=false;toast('Не удалось освободить место в браузере. Скачайте резервную копию пака.');}select(pack.rounds[0],pack.rounds[0]?.themes[0],pack.rounds[0]?.themes[0]?.questions[0]);render();
 if(legacyEntry?.hasDrafts)offerLegacyMove({target:legacyEntry.target,storage});
 

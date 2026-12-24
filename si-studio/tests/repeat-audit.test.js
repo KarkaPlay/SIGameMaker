@@ -25,7 +25,7 @@ test('imported package ID remains one form attribute when settings are rendered'
 
 function backupFixture(exportSIQ){
  const button={disabled:false,textContent:'Копия скачана',dataset:{},hasAttribute:name=>name==='data-backup'},exportButton={disabled:false},messages=[];let click,downloads=0;
- const context={siqFilename,pack:initial(),media:new Map(),Blob,URL:{createObjectURL:()=> 'blob:test',revokeObjectURL(){}},document:{createElement:()=>({click(){downloads++;}})},setTimeout(){},$:()=>exportButton,exportSIQ,toast:message=>messages.push(message),notify:message=>messages.push(message),loadMedia:async()=>{},busy:false,closingModal:false,transitioning:false,outsidePress:false,modalKind:'replace',overlay:{addEventListener(_,fn){click=fn;}}};
+ const context={trackGoal(){},siqFilename,pack:initial(),media:new Map(),Blob,URL:{createObjectURL:()=> 'blob:test',revokeObjectURL(){}},document:{createElement:()=>({click(){downloads++;}})},setTimeout(){},$:()=>exportButton,exportSIQ,toast:message=>messages.push(message),notify:message=>messages.push(message),loadMedia:async()=>{},busy:false,closingModal:false,transitioning:false,outsidePress:false,modalKind:'replace',overlay:{addEventListener(_,fn){click=fn;}}};
  vm.createContext(context);vm.runInContext(source.slice(source.indexOf('async function download('),source.indexOf('function showPreview(')),context);
  vm.runInContext('onBackup='+source.match(/onBackup:(async\(\)=>\{[^}]*\})/)[1],context);
  const wizard=readFileSync('dist/setup-ui.js','utf8');vm.runInContext(wizard.slice(wizard.indexOf(" overlay.addEventListener('click'"),wizard.indexOf(" toast.addEventListener('click'")),context);
