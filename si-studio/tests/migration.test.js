@@ -350,8 +350,10 @@ test('the static header policy allows only the paired read-only probe to be fram
    assert.equal(headersAt(origin+'/migration/').get('x-frame-options'),'DENY');
   }
  }
- assert.equal(headersAt(migrationPairs[0][1]+'/').has('x-robots-tag'),false);
- assert.equal(headersAt(migrationPairs[1][1]+'/').get('x-robots-tag'),'noindex');
+ for(const path of ['/','/about/']){
+  for(const origin of migrationPairs[0])assert.equal(headersAt(origin+path).has('x-robots-tag'),false);
+  for(const origin of migrationPairs[1])assert.equal(headersAt(origin+path).get('x-robots-tag'),'noindex');
+ }
 });
 
 test('read-only iframe probe in either environment serves only its paired destination and refuses denied storage',async()=>{
